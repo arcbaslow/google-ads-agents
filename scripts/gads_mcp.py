@@ -1801,6 +1801,110 @@ def create_asset(
                                       "MutateAssetsRequest", cid, [op], validate_only))
 
 
+def upload_video(
+    customer_id: str, upload: str, title: str, description: str = "", confirm: str | None = None,
+    profile: str | None = None, *, gate: Callable[[str | None], Any], uploads=None,
+) -> dict[str, Any]:
+    """Upload one host video handle (MP4 or QuickTime) to the Google-managed YouTube channel as
+    UNLISTED. Title 1-100 characters, description at most 5000, neither with < or >. Without
+    confirm, checks the handle, the file hash and customer access, and returns the preview and
+    a single-use token valid for 10 minutes; the API has no validate_only for uploads. Repeat the
+    identical call with the token to upload once after the host gate. Anyone with the link can
+    view the video and these tools cannot remove it. Returns state_query: run it with run_gaql
+    until state is PROCESSED, then create_asset with asset_type YOUTUBE_VIDEO and the returned
+    video_id.
+    """
+    arguments = _arguments(locals())
+    del arguments["uploads"]
+    import gads_client
+    import gads_upload_video
+
+    _check_confirm(confirm)
+    cid = _customer_id(customer_id)
+    if not isinstance(title, str) or not title.strip() or len(title) > 100 or "<" in title or ">" in title:
+        raise _Failure("invalid_argument", "title must contain 1-100 characters without < or >.")
+    if not isinstance(description, str) or len(description) > 5000 or "<" in description or ">" in description:
+        raise _Failure("invalid_argument", "description must contain at most 5000 characters without < or >.")
+    if uploads is None:
+        raise _Failure("invalid_argument", "This host has no upload store.")
+    request_digest = _digest({"tool": "upload_video", **arguments})
+    if confirm is not None:
+        refusal = _refusal(gate, profile)
+        if refusal is not None:
+            return refusal
+        with _pending_lock:
+            entry = _pending.pop(confirm, None)
+        if entry is None or time.monotonic() - entry[2] > CONFIRM_TTL_SECONDS or entry[0] != request_digest:
+            raise _Failure("invalid_argument", _STALE_CONFIRM)
+    try:
+        video = uploads.read(upload, profile, cid)
+    except KeyError:
+        raise _Failure("not_found", "Upload was not found or is unavailable.") from None
+    if video.get("mime_type") not in ("VIDEO_MP4", "VIDEO_QUICKTIME"):
+        raise _Failure("invalid_argument", "upload_video takes video handles (MP4 or QuickTime); "
+                       "use plan_changes for image handles.")
+    try:
+        stream = open(video["path"], "rb")
+    except OSError:
+        raise _Failure("not_found", "Upload was not found or is unavailable.") from None
+    # One open file for the hash and the upload, so the bytes sent are the bytes reviewed.
+    with stream:
+        digest, size = hashlib.sha256(), 0
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+            size += len(chunk)
+        file = {"mime_type": video["mime_type"], "size_bytes": size, "sha256": digest.hexdigest()}
+        if confirm is None:
+            if file["sha256"] != video.get("sha256") or size != video.get("size_bytes"):
+                raise _Failure("invalid_argument", "Upload metadata does not match its file.")
+            if not gads_client.search_stream(cid, "SELECT customer.id, customer.status FROM customer"):
+                raise _Failure("not_found", f"No customer with ID {cid} was found.")
+            return {"dry_run": True, "customer_id": cid, "title": title, "description": description,
+                    "channel": "Google-managed", "privacy": "UNLISTED", **file, "validated": False,
+                    "confirm": _issue(request_digest, _digest(file), {}),
+                    "confirm_expires_in": CONFIRM_TTL_SECONDS,
+                    "hint": "Nothing was sent: the API has no validate_only for uploads, so Google has "
+                            "not checked this request. Anyone with the link can view the video and these "
+                            "tools cannot remove it. To upload once, repeat the call with identical "
+                            "arguments plus confirm within 10 minutes; a token works once."}
+        if entry[1] != _digest(file):
+            raise _Failure("conflict", _CONFLICT_HINT)
+        client = gads_client.build_client()
+        request = client.get_type("CreateYouTubeVideoUploadRequest")
+        request.customer_id = cid
+        request.you_tube_video_upload.video_title = title
+        request.you_tube_video_upload.video_description = description
+        request.you_tube_video_upload.video_privacy = client.enums.YouTubeVideoPrivacyEnum.UNLISTED
+        stream.seek(0)
+        with gads_upload_video._status_check_with_version():
+            try:
+                response = client.get_service("YouTubeVideoUploadService").create_you_tube_video_upload(
+                    request=request, stream=stream, retry=None, timeout=300)
+            except Exception:
+                # The SDK reports every HTTP failure of an upload session under one code, and a
+                # failed chunk can follow bytes already accepted, so no failure here is definite.
+                log.info("ads write %s %s outcome=%s", "upload_video", f"customers/{cid}", "upstream_error")
+                return {"error": "upstream_error", "hint": _UNKNOWN_OUTCOME,
+                        "state_query": "SELECT you_tube_video_upload.resource_name, "
+                                       "you_tube_video_upload.video_upload_id, "
+                                       "you_tube_video_upload.state, you_tube_video_upload.video_id "
+                                       "FROM you_tube_video_upload LIMIT 50"}
+    resource = response.resource_name
+    log.info("ads write %s %s outcome=ok", "upload_video", resource)
+    try:
+        uploads.discard([upload])
+    except Exception as exc:
+        log.warning("upload discard failed after upload_video: %s", type(exc).__name__)
+    return {"dry_run": False, "customer_id": cid, "resource_name": resource,
+            "upload_id": resource.rsplit("/", 1)[-1],
+            "state_query": "SELECT you_tube_video_upload.resource_name, you_tube_video_upload.state, "
+                           "you_tube_video_upload.video_id FROM you_tube_video_upload "
+                           f"WHERE you_tube_video_upload.resource_name = '{resource}'",
+            "hint": "Run state_query with run_gaql until state is PROCESSED; FAILED, REJECTED and "
+                    "UNAVAILABLE are final failures. Then call create_asset with asset_type "
+                    "YOUTUBE_VIDEO and youtube_video_id set to the returned video_id."}
+
+
 def _campaign_creation_state(cid, spec, confirm):
     import gads_client
 
@@ -2521,6 +2625,9 @@ def _change_set(arguments, confirm, gate, uploads):
                 value = uploads.read(handle, bound_profile, customer_id)
             except KeyError:
                 raise _Failure("not_found", f"Operation {index}: upload was not found or is unavailable.") from None
+            if value.get("mime_type") not in ("IMAGE_PNG", "IMAGE_JPEG", "IMAGE_GIF"):
+                raise _Failure("invalid_argument", f"Operation {index}: create_asset takes image uploads "
+                               "only; upload a video with upload_video.")
             if (not isinstance(value.get("data"), bytes)
                     or value.get("sha256") != hashlib.sha256(value["data"]).hexdigest()
                     or value.get("size_bytes") != len(value["data"])):
@@ -2635,6 +2742,7 @@ WRITE_TOOLS: tuple[tuple[str, str, Callable[..., dict[str, Any]], bool], ...] = 
     ("manage_labels", "Create, update or remove labels", manage_labels, True),
     ("manage_label_associations", "Attach or remove labels", manage_label_associations, True),
     ("create_asset", "Create an unlinked asset", create_asset, False),
+    ("upload_video", "Upload an unlisted video to YouTube", upload_video, False),
     ("create_demand_gen_campaign", "Create a paused Demand Gen campaign", create_demand_gen_campaign, False),
     ("create_display_campaign", "Create a paused Display campaign", create_display_campaign, False),
     ("create_app_campaign", "Create a paused App campaign", create_app_campaign, False),

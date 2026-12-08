@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -266,10 +267,10 @@ def test_read_filters_are_validated(account, name, args):
 @pytest.mark.parametrize("prefix", ["", "ads_"])
 def test_write_inventory(prefix):
     server = FastMCP("test")
-    assert gads_mcp.register_writes(server, Gate(), prefix=prefix) == len(WRITES) + 8
+    assert gads_mcp.register_writes(server, Gate(), prefix=prefix) == len(WRITES) + 9
     tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
     assert set(tools) == {prefix + name for name in WRITE_NAMES + [
-        "manage_labels", "manage_label_associations", "create_asset",
+        "manage_labels", "manage_label_associations", "create_asset", "upload_video",
         "create_demand_gen_campaign", "create_display_campaign", "create_app_campaign",
         "plan_changes", "apply_changes"]}
     for name, tool in tools.items():
@@ -598,3 +599,160 @@ def test_digest_covers_only_the_tool_arguments(account, monkeypatch):
     monkeypatch.setattr(gads_mcp, "_digest", lambda value: seen.append(value) or "d" * 64)
     call(build_writes(Gate()), "set_ad_status", **WRITES[1][1])
     assert seen[0] == {"tool": "set_ad_status", **WRITES[1][1], "profile": None}
+
+
+UPLOAD = f"customers/{CUSTOMER}/youTubeVideoUploads/77"
+VIDEO_ARGS = {"customer_id": CUSTOMER, "upload": "video-handle", "title": "Example clip",
+              "description": "Example description"}
+
+
+class VideoUploads:
+    def __init__(self, path):
+        self.path = path
+        self.sha256 = None
+        self.discards = []
+
+    def read(self, handle, profile, customer_id):
+        if handle == "image-handle":
+            data = b"\x89PNG\r\n\x1a\nexample"
+            return {"data": data, "mime_type": "IMAGE_PNG", "size_bytes": len(data),
+                    "sha256": hashlib.sha256(data).hexdigest()}
+        if handle != "video-handle" or self.discards:
+            raise KeyError("private upload error")
+        data = self.path.read_bytes()
+        return {"mime_type": "VIDEO_MP4", "size_bytes": len(data), "path": str(self.path),
+                "sha256": self.sha256 or hashlib.sha256(data).hexdigest()}
+
+    def discard(self, handles):
+        self.discards.append(handles)
+
+
+@pytest.fixture
+def video(account, tmp_path):
+    path = tmp_path / "clip.mp4"
+    path.write_bytes(b"\x00\x00\x00\x18ftypmp42example video")
+    account.uploads = VideoUploads(path)
+    account.upload_error = None
+    account.sent = []
+    original = account.recorder.respond
+
+    def respond(service, method, kwargs):
+        if method == "create_you_tube_video_upload":
+            account.sent.append((service, kwargs, kwargs["stream"].read()))
+            if account.upload_error is not None:
+                raise account.upload_error
+            response = TYPES.get_type("CreateYouTubeVideoUploadResponse")
+            response.resource_name = UPLOAD
+            return response
+        if "FROM customer" in kwargs.get("query", ""):
+            return stream([{"customer": {"id": int(CUSTOMER), "status": "ENABLED"}}])
+        return original(service, method, kwargs)
+
+    account.recorder.respond = respond
+    return account
+
+
+def test_upload_video_dry_run_then_confirmed_upload(video, caplog, tmp_path):
+    caplog.set_level(logging.INFO)
+    gate = Gate()
+    server = build_writes(gate, uploads=video.uploads)
+    data = video.uploads.path.read_bytes()
+    dry = call(server, "upload_video", **VIDEO_ARGS)
+    assert dry["dry_run"] is True and dry["validated"] is False
+    assert {key: dry[key] for key in ("customer_id", "channel", "privacy", "mime_type", "size_bytes", "sha256")} == {
+        "customer_id": CUSTOMER, "channel": "Google-managed", "privacy": "UNLISTED",
+        "mime_type": "VIDEO_MP4", "size_bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    assert re.fullmatch(r"[0-9a-f]{32}", dry["confirm"]) and dry["confirm_expires_in"] == 600
+    assert "validate_only" in dry["hint"] and "cannot remove" in dry["hint"]
+    assert str(tmp_path) not in json.dumps(dry)
+    assert gate.calls == 0 and video.sent == []
+    assert any("FROM customer" in query for query in video.recorder.queries())
+
+    done = call(server, "upload_video", **VIDEO_ARGS, confirm=dry["confirm"])
+    assert gate.calls == 1 and len(video.sent) == 1
+    service, kwargs, sent = video.sent[0]
+    assert service == "YouTubeVideoUploadService" and sent == data
+    assert kwargs["retry"] is None and kwargs["timeout"] == 300
+    request = kwargs["request"]
+    assert request.customer_id == CUSTOMER
+    assert request.you_tube_video_upload.video_title == "Example clip"
+    assert request.you_tube_video_upload.video_description == "Example description"
+    assert request.you_tube_video_upload.video_privacy.name == "UNLISTED"
+    assert not request.you_tube_video_upload.channel_id
+    assert done["dry_run"] is False and done["resource_name"] == UPLOAD and done["upload_id"] == "77"
+    assert f"'{UPLOAD}'" in done["state_query"] and "PROCESSED" in done["hint"]
+    assert "run_gaql" in done["hint"] and "create_asset" in done["hint"]
+    assert video.uploads.discards == [["video-handle"]]
+    lines = [r.getMessage() for r in caplog.records if " write " in r.getMessage()]
+    assert lines == [f"ads write upload_video {UPLOAD} outcome=ok"]
+    again = call(server, "upload_video", **VIDEO_ARGS, confirm=dry["confirm"])
+    assert again["error"] == "invalid_argument" and len(video.sent) == 1
+
+
+def test_upload_video_gate_refusal_keeps_the_token(video):
+    refusal = {"error": "permission_denied", "hint": "Writes are off for this host."}
+    gate = Gate(refusal)
+    server = build_writes(gate, uploads=video.uploads)
+    dry = call(server, "upload_video", **VIDEO_ARGS, profile="work")
+    assert call(server, "upload_video", **VIDEO_ARGS, profile="work", confirm=dry["confirm"]) == refusal
+    assert gate.profile == "work" and video.sent == []
+    gate.refusal = None
+    assert call(server, "upload_video", **VIDEO_ARGS, profile="work", confirm=dry["confirm"])["dry_run"] is False
+    assert len(video.sent) == 1
+
+
+def test_upload_video_changed_file_is_a_conflict(video):
+    server = build_writes(Gate(), uploads=video.uploads)
+    dry = call(server, "upload_video", **VIDEO_ARGS)
+    video.uploads.sha256 = dry["sha256"]
+    video.uploads.path.write_bytes(b"\x00\x00\x00\x18ftypmp42another video")
+    assert call(server, "upload_video", **VIDEO_ARGS, confirm=dry["confirm"])["error"] == "conflict"
+    assert video.sent == [] and video.uploads.discards == []
+
+
+@pytest.mark.parametrize("args,error,text", [
+    ({"upload": "image-handle"}, "invalid_argument", "video handles"),
+    ({"upload": "missing-handle"}, "not_found", "not found"),
+    ({"title": ""}, "invalid_argument", "title"),
+    ({"title": "x" * 101}, "invalid_argument", "title"),
+    ({"description": "<b>bold</b>"}, "invalid_argument", "description"),
+    ({"description": "x" * 5001}, "invalid_argument", "description"),
+])
+def test_upload_video_refuses_bad_input(video, args, error, text):
+    out = call(build_writes(Gate(), uploads=video.uploads), "upload_video", **{**VIDEO_ARGS, **args})
+    assert out["error"] == error and text in out["hint"]
+    assert video.recorder.requests == [] and video.sent == []
+
+
+def test_upload_video_checks_the_file_and_the_store(video):
+    out = call(build_writes(Gate()), "upload_video", **VIDEO_ARGS)
+    assert out["error"] == "invalid_argument" and "no upload store" in out["hint"]
+    video.uploads.sha256 = "0" * 64
+    out = call(build_writes(Gate(), uploads=video.uploads), "upload_video", **VIDEO_ARGS)
+    assert out["error"] == "invalid_argument" and "does not match" in out["hint"]
+    assert video.recorder.requests == []
+
+
+@pytest.mark.parametrize("exc", [
+    ads_error("request_error", "UNKNOWN"),
+    api_errors.ServiceUnavailable("private"),
+    RuntimeError("private"),
+])
+def test_upload_video_failure_is_an_unknown_outcome(video, caplog, exc):
+    caplog.set_level(logging.INFO)
+    server = build_writes(Gate(), uploads=video.uploads)
+    dry = call(server, "upload_video", **VIDEO_ARGS)
+    video.upload_error = exc
+    out = call(server, "upload_video", **VIDEO_ARGS, confirm=dry["confirm"])
+    assert out["error"] == "upstream_error" and "private" not in json.dumps(out)
+    assert out["hint"] == gads_mcp._UNKNOWN_OUTCOME and "FROM you_tube_video_upload" in out["state_query"]
+    assert len(video.sent) == 1 and video.uploads.discards == []
+    lines = [r.getMessage() for r in caplog.records if " write " in r.getMessage()]
+    assert lines == [f"ads write upload_video customers/{CUSTOMER} outcome=upstream_error"]
+
+
+def test_change_set_refuses_a_video_handle(video):
+    out = call(build_writes(Gate(), uploads=video.uploads), "plan_changes", customer_id=CUSTOMER, operations=[
+        {"op": "create_asset", "id": "clip", "type": "IMAGE", "name": "Clip", "upload": "video-handle"}])
+    assert out["error"] == "invalid_argument"
+    assert "image uploads only" in out["hint"] and "upload_video" in out["hint"]
