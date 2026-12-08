@@ -40,7 +40,23 @@ or raises `KeyError` when the handle is unknown or not available to that
 profile and customer. The token binds the SHA-256 and MIME type, so a
 changed file invalidates it. After a successful apply the tool calls `discard(handles)`;
 a failure there is logged and does not change the result. Without a store,
-IMAGE uploads return `invalid_argument`.
+IMAGE uploads return `invalid_argument`. A video handle in `plan_changes`
+returns `invalid_argument` pointing to `upload_video`.
+
+`upload_video` takes a video handle from the same store, for which `read`
+returns `{"mime_type": "VIDEO_MP4" | "VIDEO_QUICKTIME", "sha256": str,
+"size_bytes": int, "path": path}`. It uploads to the Google-managed YouTube
+channel as UNLISTED only. The API has no `validate_only` for uploads, so the
+dry run re-hashes the file, reads the customer and returns the preview with
+`validated: false` and a token bound to the file SHA-256; a changed file
+returns `conflict`. The confirmed call, after the gate, opens one upload
+session with a 300-second deadline (the SDK may resend chunks within it), discards the handle
+and returns the upload resource name and a `state_query` for `run_gaql`. When
+`state` is `PROCESSED`, create the asset with `create_asset` (`YOUTUBE_VIDEO`,
+`youtube_video_id` from the row's `video_id`); `FAILED`, `REJECTED` and
+`UNAVAILABLE` are final. Any failure of the upload call returns the
+unknown-outcome hint and a query that lists uploads. Anyone with the link can view the video,
+and these tools cannot remove it.
 
 `plan_changes` takes 1-200 operations, each with `op` and exactly these
 fields (`[]` optional). The built request holds at most 200 mutate operations:

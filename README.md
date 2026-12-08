@@ -155,7 +155,7 @@ The [hooks guide](docs/HOOKS.md) covers the session-expiry guard and opt-in Tele
 
 ## MCP
 
-[`scripts/gads_mcp.py`](scripts/gads_mcp.py) exposes eleven read-only tools to an MCP client, plus sixteen gated write tools for a host. Run it as a standalone stdio server (read tools only), or import it in a host FastMCP server and call `register(server, prefix="", provider_factory=None)` and `register_writes(server, gate, prefix="", provider_factory=None, uploads=None)`, which return the number of tools added.
+[`scripts/gads_mcp.py`](scripts/gads_mcp.py) exposes eleven read-only tools to an MCP client, plus seventeen gated write tools for a host. Run it as a standalone stdio server (read tools only), or import it in a host FastMCP server and call `register(server, prefix="", provider_factory=None)` and `register_writes(server, gate, prefix="", provider_factory=None, uploads=None)`, which return the number of tools added.
 
 ```bash
 python -m pip install -e ".[mcp]"
@@ -193,6 +193,7 @@ With `shared_set_id`, `shared_blocklists` caps criteria and campaigns independen
 | `manage_labels` | Create, update supplied fields or remove one label. Names up to 80 characters, descriptions up to 200 and `#RRGGBB` colors. Annotated destructive. | `LabelService` |
 | `manage_label_associations` | Attach or remove a label on up to 200 campaigns, ad groups or ad group criteria. Customer-level labels are not supported yet. Checks existing links and refuses Video campaign targets. Annotated destructive. | Campaign, ad group and criterion label services |
 | `create_asset` | Create an unlinked text, image, YouTube video, sitelink, callout or structured snippet asset. Images are base64 PNG/JPEG/GIF up to 5120 KB; previews contain only MIME, byte count and SHA-256. Use `update_asset_group_assets` to link to PMax. | `AssetService` |
+| `upload_video` | Upload one host video handle (MP4 or QuickTime) to the Google-managed YouTube channel as UNLISTED. The dry run checks the file hash and customer access but cannot validate with the API; the confirmed call opens one upload session with a 300-second deadline and returns a processing-state query for `run_gaql`. Anyone with the link can view the video; these tools cannot remove it. | `YouTubeVideoUploadService` |
 | `create_demand_gen_campaign` | PAUSED Demand Gen campaign, one ad group and one ad from existing assets. Same strict spec as `--demand-gen-spec`, including channel controls and `VIDEO_RESPONSIVE` for YouTube inventory. | `GoogleAdsService` (atomic) |
 | `create_display_campaign` | PAUSED Display campaign, one standard ad group and one responsive Display ad from existing images. Same strict spec as `--display-spec`. | `GoogleAdsService` (atomic) |
 | `create_app_campaign` | PAUSED App install or engagement campaign, one ad group and one ad from existing assets. Same strict spec as `--app-spec`, with conversion-action and user-list checks. | `GoogleAdsService` (atomic) |
