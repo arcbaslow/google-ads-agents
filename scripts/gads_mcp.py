@@ -1888,7 +1888,8 @@ def upload_video(
                         "state_query": "SELECT you_tube_video_upload.resource_name, "
                                        "you_tube_video_upload.video_upload_id, "
                                        "you_tube_video_upload.state, you_tube_video_upload.video_id "
-                                       "FROM you_tube_video_upload LIMIT 50"}
+                                       "FROM you_tube_video_upload "
+                                       "ORDER BY you_tube_video_upload.video_upload_id DESC LIMIT 50"}
     resource = response.resource_name
     log.info("ads write %s %s outcome=ok", "upload_video", resource)
     try:

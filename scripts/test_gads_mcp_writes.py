@@ -745,7 +745,8 @@ def test_upload_video_failure_is_an_unknown_outcome(video, caplog, exc):
     video.upload_error = exc
     out = call(server, "upload_video", **VIDEO_ARGS, confirm=dry["confirm"])
     assert out["error"] == "upstream_error" and "private" not in json.dumps(out)
-    assert out["hint"] == gads_mcp._UNKNOWN_OUTCOME and "FROM you_tube_video_upload" in out["state_query"]
+    assert out["hint"] == gads_mcp._UNKNOWN_OUTCOME
+    assert "FROM you_tube_video_upload ORDER BY you_tube_video_upload.video_upload_id DESC" in out["state_query"]
     assert len(video.sent) == 1 and video.uploads.discards == []
     lines = [r.getMessage() for r in caplog.records if " write " in r.getMessage()]
     assert lines == [f"ads write upload_video customers/{CUSTOMER} outcome=upstream_error"]
