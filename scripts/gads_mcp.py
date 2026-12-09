@@ -400,9 +400,10 @@ def anomalies_and_pacing(
     """Detect day-level anomalies in campaign cost, clicks, impressions and conversions, and
     check month-to-date budget pacing (projected over- or under-spend) for enabled campaigns.
     `check` picks "anomalies", "pacing" or "both". Anomalies read the last `days` (2-90): the
-    first `baseline_days` of that window (default min(14, days - 1), maximum 60) are warm-up
-    only, and each later day is scored against the `baseline_days` before it, flagging
-    |z| >= `z_threshold` (0.5-10), strongest first. Pacing ignores those three arguments. Each
+    first `baseline_days` returned campaign rows (default min(14, days - 1), maximum 60) are warm-up
+    only, and each later day is scored against the preceding returned rows, flagging
+    |z| >= `z_threshold` (0.5-10), strongest first. Diagnostics separately list changes from flat baselines and internal
+    ranges of missing dates (activity unknown). Pacing ignores those three arguments. Each
     list returns at most `limit` items (default 50, maximum 200).
     """
     import gads_anomalies
@@ -422,15 +423,17 @@ def anomalies_and_pacing(
             baseline_days = min(14, days - 1)
         baseline_days = _bounded("baseline_days", baseline_days, 1, min(60, days - 1))
         z_threshold = _bounded("z_threshold", z_threshold, 0.5, 10)
-        result = gads_anomalies.detect(cid, days, z_threshold, baseline_days)
+        result = gads_anomalies.detect(cid, days, z_threshold, baseline_days, diagnostic_limit=limit)
         items = sorted(result["anomalies"], key=lambda a: -abs(a["z_score"]))
         out["anomalies"] = {
             "date_range": result["date_range"],
             "baseline_days": baseline_days,
+            "diagnostics": result["diagnostics"],
             "summary": result["summary"],
             "total": len(items),
             "items": items[:limit],
         }
+        totals.extend(group["total"] for group in result["diagnostics"].values())
         totals.append(len(items))
         returned += len(out["anomalies"]["items"])
     if check in ("both", "pacing"):

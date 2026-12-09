@@ -14,7 +14,10 @@ Pull:
 python scripts/gads_anomalies.py --customer <id> --days 30 --baseline-days 14 --z 2.0 --json
 ```
 
-For each anomaly, decide whether it has a plausible business cause
+Report flat-baseline changes and internal date gaps separately as unscored diagnostics.
+A gap leaves activity unknown and cannot establish an outage or justify a spend change.
+
+For each scored anomaly, decide whether it has a plausible business cause
 (promo, launch, holiday) or is unexplained. If unexplained, cross-
 reference with `python scripts/gads_history.py --customer <id> --changes`
 to see whether someone changed a bid, budget, or status near that date.

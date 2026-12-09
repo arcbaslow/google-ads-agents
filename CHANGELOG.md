@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Report changes from a flat campaign baseline and internal ranges of missing dates as bounded, unscored diagnostics in the anomaly CLI and MCP tool. The baseline uses the preceding returned campaign rows.
+
 - Add the gated MCP `upload_video` write tool: uploads one host video handle (MP4 or QuickTime) to the Google-managed YouTube channel as UNLISTED. The dry run re-hashes the file and reads the customer but cannot validate with the API; the token binds the file SHA-256, so a changed file returns `conflict`. The confirmed call opens one upload session with a 300-second deadline, discards the handle and returns a processing-state query; any failure of the upload call reports an unknown outcome with a query that lists uploads. A video handle in `plan_changes` now returns `invalid_argument` pointing to `upload_video` instead of a metadata mismatch.
 - Add the `shared_blocklists` read tool and gated `manage_shared_blocklist` and `manage_campaign_blocklists` write tools. List-edit previews show member and reference counts, up to 200 ENABLED campaign links with a truncation flag, and account-level scope; attach/detach previews show list type and member count. Account-level item edits state that they affect the whole account; removing an account-level list is refused before mutation. Scope changes invalidate confirmation, and read results report incomplete criteria or campaigns in both detail flags and top-level `complete`.
 - Log confirmed MCP writes as `ads write <tool> <resource> outcome=...` instead of `gads write`, so a host that reads write lines by set name files them under the same `ads` prefix as its other Google Ads writes.

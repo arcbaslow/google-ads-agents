@@ -816,6 +816,28 @@ def test_anomalies_and_pacing(ads):
     assert len(paced["pacing"]["campaigns"]) == 1
 
 
+def test_mcp_anomaly_diagnostics_and_score_order(ads, monkeypatch):
+    rows = anomaly_rows()
+    rows[-1]["metrics"].update(clicks=20, impressions=200, conversions=0)
+    del rows[2]
+    monkeypatch.setattr(sys.modules[__name__], "anomaly_rows", lambda: rows)
+    args = {"customer_id": CUSTOMER, "check": "anomalies"}
+    out = call(build(), "anomalies_and_pacing", **args)
+    result = out["anomalies"]
+    assert [(a["metric"], a["z_score"]) for a in result["items"]] == [
+        ("cost_micros", 79.0), ("clicks", 19.0)]
+    assert result["total"] == out["rows_returned"] == 2
+    assert "2 day-level anomalies" in result["summary"]
+    assert result["diagnostics"]["flat_baseline_changes"]["total"] == 2
+    assert result["diagnostics"]["date_gaps"]["total"] == 1
+    limited = call(build(), "anomalies_and_pacing", limit=1, **args)
+    assert limited["complete"] is False
+    first = limited["anomalies"]
+    assert first["items"] == result["items"][:1]
+    assert first["diagnostics"]["flat_baseline_changes"] == {
+        "total": 2, "items": result["diagnostics"]["flat_baseline_changes"]["items"][:1]}
+
+
 @pytest.mark.parametrize("args", [{"days": 7}, {"days": 1, "baseline_days": 30, "z_threshold": 0}])
 def test_pacing_alone_ignores_anomaly_arguments(ads, args):
     out = call(build(), "anomalies_and_pacing", customer_id=CUSTOMER, check="pacing", **args)
