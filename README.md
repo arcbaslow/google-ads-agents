@@ -111,6 +111,17 @@ python scripts/gads_history.py --customer 1234567890 --changes --days 7 --json
 python scripts/gads_audit.py --all-customers --days 28 --save-history --output audits.json
 ```
 
+For currently enabled campaigns, the anomaly detector checks cost, clicks, impressions and
+`metrics.conversions`. Cost values and means use account currency despite the `cost_micros` label.
+Each observation uses the preceding `--baseline-days` returned campaign rows (default 14)
+as its baseline. A nonflat baseline uses the population standard deviation and flags
+`abs(z) >= threshold`. A changed value after a flat baseline has no defined z-score.
+JSON reports those changes and internal ranges of missing dates under `diagnostics`, with
+totals and up to 50 examples per list (the MCP tool uses its `limit`). Google Ads can omit
+dates when every selected metric is zero. A gap leaves activity unknown and by itself provides
+no evidence of an outage or reason to change spend. A returned zero-conversion row with other
+activity counts toward the baseline. [Google Ads reporting on zero metrics](https://developers.google.com/google-ads/api/docs/reporting/zero-metrics)
+
 Use `--help` on an adapter for its complete flags. Most read commands print a compact summary; `--json` selects machine-readable output. The audit driver always emits JSON.
 
 Read-only GAQL and saved multi-account audit exports are documented in [REPORTING.md](docs/REPORTING.md); local monitoring output does not refresh credentials or schedule new account reads. See [read-only interoperability](docs/INTEROPERABILITY.md) for query and export handoffs, and [offline evaluation](docs/EVALUATION.md) for safety task fixtures.
