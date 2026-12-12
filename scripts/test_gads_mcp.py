@@ -784,6 +784,27 @@ def test_account_audit_returns_a_bounded_summary(ads):
     assert ranks == sorted(ranks) and full["complete"] is True
 
 
+@pytest.mark.parametrize("flags,expected", [
+    ([False], [("no_primary_conversion", "info")]),
+    ([], [("no_conversion_actions", "critical")]),
+    ([True], []),
+])
+def test_account_audit_conversion_inventory(monkeypatch, flags, expected):
+    def conversion_response(service, method, kwargs):
+        if "FROM conversion_action" in kwargs.get("query", ""):
+            return stream([{"conversion_action": {"name": "Action", "primary_for_goal": flag}}
+                           for flag in flags])
+        return respond(service, method, kwargs)
+
+    install(monkeypatch.setattr, conversion_response)
+    out = call(build(), "account_audit", customer_id=CUSTOMER, limit=200)
+    assert out["complete"]
+    assert out["agents"]["gads-conversions"]["summary"] == {
+        "total": len(flags), "primary_for_goal": sum(flags), "campaign_bidding_eligibility": "unverified"}
+    assert [(f["code"], f["severity"]) for f in out["findings"]
+            if f["agent"] == "gads-conversions"] == expected
+
+
 def test_account_audit_reports_failed_agents(monkeypatch):
     install(monkeypatch.setattr, raising(api_errors.PermissionDenied("x"), "FROM conversion_action"))
     out = call(build(), "account_audit", customer_id=CUSTOMER)
