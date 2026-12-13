@@ -232,17 +232,15 @@ def list_accounts(limit: int = 200, profile: str | None = None) -> dict[str, Any
 def run_gaql(
     customer_id: str, query: str, limit: int = 100, profile: str | None = None
 ) -> dict[str, Any]:
-    """Run one read-only Google Ads Query Language (GAQL) SELECT query for a customer ID and
-    return the rows. Pass a single
-    `SELECT <fields> FROM <resource> [WHERE ...] [ORDER BY ...] [LIMIT n]` statement without
-    PARAMETERS, comments or semicolons. Rows are bounded by the smaller of the query's LIMIT and
-    `limit` (default 100, maximum 500). Use resource_metadata to discover fields.
+    """Run one read-only Google Ads Query Language (GAQL) SELECT query for a customer ID and return
+    the rows.
+    `SELECT <fields> FROM <resource> [WHERE ...] [ORDER BY ...] [LIMIT n]`, without PARAMETERS,
+    comments or semicolons. `limit` defaults to 100, maximum 500. Use resource_metadata to
+    discover fields.
 
-    Status fields (campaign.status, ad_group.status, ad_group_criterion.status,
-    ad_group_ad.status) hold the current status, not the status during the date range.
-    When selecting metrics over a date range do not filter on status: entities paused or
-    removed during the range drop out, understating cost and conversions. Drop
-    zero-impression rows after the query instead. Filter on status only for what is live now.
+    Status fields hold the current status, not the status during the date range. When selecting
+    metrics over a date range do not filter on status: entities paused or removed since then
+    drop out, understating cost and conversions. Filter on status only for what is live now.
     """
     import gads_export
 
@@ -272,12 +270,11 @@ def run_gaql(
 def resource_metadata(
     name: str | None = None, detail: bool = False, limit: int = 200, profile: str | None = None
 ) -> dict[str, Any]:
-    """Look up Google Ads API field metadata for writing GAQL: resources, fields, and whether
-    each field is selectable, filterable or sortable. No `name` lists every resource. A
-    resource or field prefix (`campaign`, `metrics`, `segments`, `ad_group_criterion.keyword`)
-    lists the fields under it. `detail=true` with an exact resource or field name returns its
-    enum values and the resources, metrics and segments it can be selected with. `limit`
-    (default 200, maximum 500) bounds fields and each detail list.
+    """Look up Google Ads API field metadata for writing GAQL: resources, fields, and whether each
+    field is selectable, filterable or sortable. No `name` lists every resource; a prefix
+    (`campaign`, `metrics`, `ad_group_criterion.keyword`) lists the fields under it;
+    `detail=true` with an exact name adds its enum values and what it can be selected with.
+    `limit` defaults to 200, maximum 500.
     """
     import gads_client
 
@@ -397,14 +394,12 @@ def anomalies_and_pacing(
     limit: int = 50,
     profile: str | None = None,
 ) -> dict[str, Any]:
-    """Detect day-level anomalies in campaign cost, clicks, impressions and conversions, and
-    check month-to-date budget pacing (projected over- or under-spend) for enabled campaigns.
-    `check` picks "anomalies", "pacing" or "both". Anomalies read the last `days` (2-90): the
-    first `baseline_days` returned campaign rows (default min(14, days - 1), maximum 60) are warm-up
-    only, and each later day is scored against the preceding returned rows, flagging
-    |z| >= `z_threshold` (0.5-10), strongest first. Diagnostics separately list changes from flat baselines and internal
-    ranges of missing dates (activity unknown). Pacing ignores those three arguments. Each
-    list returns at most `limit` items (default 50, maximum 200).
+    """Detect day-level anomalies in campaign cost, clicks, impressions and conversions, and check
+    month-to-date budget pacing (projected over- or under-spend) for enabled campaigns. `check`
+    picks "anomalies", "pacing" or "both". Anomalies cover the last `days` (2-90): after
+    `baseline_days` of warm-up (default min(14, days - 1), maximum 60) each day is scored
+    against the preceding rows and flagged at |z| >= `z_threshold` (0.5-10). Each list returns
+    at most `limit` items (default 50, maximum 200).
     """
     import gads_anomalies
     import gads_pacing
@@ -591,12 +586,10 @@ def search_terms(
     limit: int = 200,
     profile: str | None = None,
 ) -> dict[str, Any]:
-    """Search terms report between `date_from` and `date_to` (YYYY-MM-DD, inclusive), highest
-    cost first: search term, its status (ADDED, EXCLUDED, ADDED_EXCLUDED or NONE), campaign and
-    ad group IDs, the matched keyword's text, match type and criterion ID, cost (micros),
-    clicks, impressions and conversions. The matched keyword's own status is not available from
-    this report; look it up with keywords. One row per term, ad group and matched keyword.
-    `limit` defaults to 200, maximum 500.
+    """Search terms report between `date_from` and `date_to` (YYYY-MM-DD, inclusive), highest cost
+    first: term, its status, campaign and ad group IDs, matched keyword, cost (micros), clicks,
+    impressions and conversions. The matched keyword's own status is not included; look it up
+    with keywords. `limit` defaults to 200, maximum 500.
     """
     cid = _customer_id(customer_id)
     limit = _bounded("limit", limit, 1, 500)
@@ -1137,12 +1130,8 @@ def set_keyword_status(
     *,
     gate: Callable[[str | None], Any],
 ) -> dict[str, Any]:
-    """Set up to 200 keywords of one ad group to ENABLED or PAUSED in one mutate. Take the IDs
-    from keywords. A call without confirm changes nothing: it reads the keywords, validates the
-    update with Google Ads (validate_only) and returns each keyword's current and new status
-    plus a single-use confirm token valid for 10 minutes. The identical call with that token
-    sends the update once. If a keyword changed in between, nothing is sent and the result is
-    conflict. Keywords in Video campaigns return not_supported.
+    """Set up to 200 keywords of one ad group to ENABLED or PAUSED in one mutate. Take the IDs from
+    keywords. Video campaigns are not supported. Dry run first; send with confirm=<token>.
     """
     arguments = _arguments(locals())
     import gads_client
@@ -1197,12 +1186,8 @@ def set_ad_status(
     *,
     gate: Callable[[str | None], Any],
 ) -> dict[str, Any]:
-    """Set up to 200 ads of one ad group to ENABLED or PAUSED in one mutate. Take the IDs from
-    ads. A call without confirm changes nothing: it reads the ads, validates the update with
-    Google Ads (validate_only) and returns each ad's current and new status plus a single-use
-    confirm token valid for 10 minutes. The identical call with that token sends the update
-    once. If an ad changed in between, nothing is sent and the result is conflict. Ads in Video
-    campaigns return not_supported.
+    """Set up to 200 ads of one ad group to ENABLED or PAUSED in one mutate. Take the IDs from ads.
+    Video campaigns are not supported. Dry run first; send with confirm=<token>.
     """
     arguments = _arguments(locals())
     import gads_client
@@ -1250,14 +1235,8 @@ def update_campaign_schedule(
     gate: Callable[[str | None], Any],
 ) -> dict[str, Any]:
     """Change a campaign's end date and, while the campaign has not started yet, its start date
-    (YYYY-MM-DD, customer time zone). The end is sent as end_date_time "YYYY-MM-DD 23:59:59" and
-    the start as start_date_time "YYYY-MM-DD 00:00:00". A call without confirm changes nothing:
-    it reads the campaign, validates the update with Google Ads (validate_only) and returns the
-    current and new values plus a single-use confirm token valid for 10 minutes. Google Ads
-    rejects a start change on a started campaign (CANNOT_MODIFY_START_DATE_IF_ALREADY_STARTED)
-    and dates in the past (CANNOT_SET_DATE_TO_PAST). The identical call with that token sends
-    the update once; if the campaign changed in between, nothing is sent and the result is
-    conflict. Video campaigns return not_supported.
+    (YYYY-MM-DD, customer time zone, not in the past). Video campaigns are not supported. Dry
+    run first; send with confirm=<token>.
     """
     arguments = _arguments(locals())
     import gads_client
@@ -1308,15 +1287,11 @@ def set_conversion_action_goal(
     *,
     gate: Callable[[str | None], Any],
 ) -> dict[str, Any]:
-    """Set primary_for_goal on a conversion action. Primary means the action counts in
-    Conversions and is used for bidding in campaigns that optimize toward its standard goal;
-    secondary means it is reported in All conversions only. An action that is part of a custom
-    conversion goal keeps driving bidding and Conversions for campaigns on that custom goal
-    whatever this value is, so secondary does not by itself stop optimization there. A call
-    without confirm changes nothing: it reads the action, validates the update with Google
-    Ads (validate_only) and returns the current and new value plus a single-use confirm token
-    valid for 10 minutes. The identical call with that token sends the update once; if the
-    action changed in between, nothing is sent and the result is conflict.
+    """Set primary_for_goal on a conversion action. Primary means the action counts in Conversions
+    and is used for bidding toward its standard goal; secondary means it is reported in All
+    conversions only. An action in a custom conversion goal keeps driving bidding and
+    Conversions for campaigns on that goal whatever this value is. Dry run first; send with
+    confirm=<token>.
     """
     arguments = _arguments(locals())
     import gads_client
@@ -1373,14 +1348,10 @@ def add_placement_exclusions(
     *,
     gate: Callable[[str | None], Any],
 ) -> dict[str, Any]:
-    """Exclude up to 200 placements from one campaign in one atomic mutate, as campaign-level
-    negative criteria: website `placements` (URL or domain), `youtube_channel_ids` (UC...),
-    `youtube_video_ids` and `mobile_app_ids` ("{platform}-{app id}": "1-123456789" for an iOS
-    App Store ID, "2-com.example.app" for an Android package name). A call without confirm changes
-    nothing: it reads the campaign, validates the exclusions with Google Ads (validate_only) and
-    returns them plus a single-use confirm token valid for 10 minutes. The identical call with
-    that token sends them once; either all are added or none. Video campaigns return
-    not_supported.
+    """Exclude up to 200 placements from one campaign in one atomic mutate: website `placements`
+    (URL or domain), `youtube_channel_ids` (UC...), `youtube_video_ids` and `mobile_app_ids`
+    ("1-123456789" for an iOS App Store ID, "2-com.example.app" for an Android package). Video
+    campaigns are not supported. Dry run first; send with confirm=<token>.
     """
     arguments = _arguments(locals())
     import gads_client
@@ -1456,12 +1427,8 @@ def update_asset_group_assets(
 ) -> dict[str, Any]:
     """Link existing assets to a Performance Max asset group and unlink others in one atomic
     mutate, unlinks first. Items in `add` and `remove` are {"asset_id": "...", "field_type":
-    "HEADLINE"}; up to 200 in total. Unlinking removes only the link, not the asset; nothing is
-    uploaded. A call without confirm changes nothing: it reads the group's current links,
-    validates the change with Google Ads (validate_only, which also checks the group's asset
-    minimums) and returns it plus a single-use confirm token valid for 10 minutes. The identical
-    call with that token sends it once; if the group's links changed in between, nothing is
-    sent and the result is conflict.
+    "HEADLINE"}; up to 200 in total. Unlinking keeps the asset itself. Dry run first; send with
+    confirm=<token>.
     """
     arguments = _arguments(locals())
     import gads_client
@@ -1521,11 +1488,9 @@ def manage_labels(
     label_id: str | None = None, confirm: str | None = None, profile: str | None = None,
     *, gate: Callable[[str | None], Any],
 ) -> dict[str, Any]:
-    """Create, update or remove one label. Names contain 1-80 characters, descriptions at
-    most 200, and colors are #RRGGBB. UPDATE sends only supplied fields; REMOVE takes only
-    label_id. Without confirm, validate_only returns current and new values and a single-use
-    token valid for 10 minutes. Repeat identical arguments with the token to send once after
-    the host gate. A changed label state returns conflict without sending.
+    """Create, update or remove one label. Names contain 1-80 characters, descriptions at most 200,
+    and colors are #RRGGBB. UPDATE sends only supplied fields; REMOVE takes only label_id. Dry
+    run first; send with confirm=<token>.
     """
     arguments = _arguments(locals())
     import gads_client
@@ -1598,12 +1563,9 @@ def manage_label_associations(
     resource_ids: list[str] | None = None, confirm: str | None = None,
     profile: str | None = None, *, gate: Callable[[str | None], Any],
 ) -> dict[str, Any]:
-    """Attach or remove an ENABLED label on 1-200 campaigns, ad groups or ad group criteria.
-    Criteria use ad_group_id~criterion_id. CREATE rejects existing links; REMOVE requires
-    them. Video campaigns return not_supported. Without confirm, validate_only returns
-    before/after links and a single-use token valid for 10 minutes. Repeat identical
-    arguments with the token to send once after the host gate. Changed target or
-    association state returns conflict without sending.
+    """Attach (CREATE) or remove (REMOVE) an ENABLED label on 1-200 campaigns, ad groups or ad
+    group criteria (ad_group_id~criterion_id). CREATE rejects existing links; REMOVE requires
+    them. Video campaigns are not supported. Dry run first; send with confirm=<token>.
     """
     arguments = _arguments(locals())
     import gads_client
@@ -1694,13 +1656,10 @@ def create_asset(
     profile: str | None = None, *, gate: Callable[[str | None], Any],
 ) -> dict[str, Any]:
     """Create one unlinked TEXT, IMAGE, YOUTUBE_VIDEO, SITELINK, CALLOUT or STRUCTURED_SNIPPET
-    asset. Use update_asset_group_assets for Performance Max linking. URLs are HTTP(S), up to
-    10 per list. Images are base64 PNG, JPEG or GIF, at most 5120 KB; no local file paths.
-    Sitelink text and callouts allow 25 characters, descriptions 35; snippets need 3-10 values
-    of at most 25 characters. Without confirm, validate_only returns the fields (images only
-    as mime, byte count and SHA-256) and a single-use token valid for 10 minutes. Repeat the
-    identical call with the token to send once after the host gate. Changed customer state
-    returns conflict without sending.
+    asset. Use update_asset_group_assets for Performance Max linking. URLs are HTTP(S), up to 10
+    per list. Images are base64 PNG, JPEG or GIF, at most 5120 KB; no local file paths. Sitelink
+    text and callouts allow 25 characters, descriptions 35; snippets need 3-10 values of at most
+    25 characters. Dry run first; send with confirm=<token>.
     """
     arguments = _arguments(locals())
     import gads_client
@@ -1809,13 +1768,10 @@ def upload_video(
     profile: str | None = None, *, gate: Callable[[str | None], Any], uploads=None,
 ) -> dict[str, Any]:
     """Upload one host video handle (MP4 or QuickTime) to the Google-managed YouTube channel as
-    UNLISTED. Title 1-100 characters, description at most 5000, neither with < or >. Without
-    confirm, checks the handle, the file hash and customer access, and returns the preview and
-    a single-use token valid for 10 minutes; the API has no validate_only for uploads. Repeat the
-    identical call with the token to upload once after the host gate. Anyone with the link can
-    view the video and these tools cannot remove it. Returns state_query: run it with run_gaql
-    until state is PROCESSED, then create_asset with asset_type YOUTUBE_VIDEO and the returned
-    video_id.
+    UNLISTED. Title 1-100 characters, description at most 5000, neither with < or >. Anyone with
+    the link can view the video and these tools cannot remove it. Returns state_query: run it
+    with run_gaql until state is PROCESSED, then create_asset with asset_type YOUTUBE_VIDEO and
+    the returned video_id. Dry run first; send with confirm=<token>.
     """
     arguments = _arguments(locals())
     del arguments["uploads"]
@@ -1976,18 +1932,17 @@ def create_demand_gen_campaign(
     customer_id: str, spec: dict[str, Any], confirm: str | None = None,
     profile: str | None = None, *, gate: Callable[[str | None], Any],
 ) -> dict[str, Any]:
-    """Create a PAUSED Demand Gen campaign, one ad group and one ad, using existing assets.
-    Uses the CLI's strict JSON spec: name, budget_micros, budget_period, start_date, end_date,
+    """Create a PAUSED Demand Gen campaign, one ad group and one ad, using existing assets. spec
+    takes exactly these fields: name, budget_micros, budget_period, start_date, end_date,
     bidding, target_cpa_micros, target_roas, geo_target_ids, language_ids, channel_controls,
     asset_automation, ad, eu_political_advertising, conversions_confirmed. ad has type
     MULTI_ASSET (final_url, business_name, headlines, descriptions, logo_images,
     marketing_images, square_marketing_images) or VIDEO_RESPONSIVE (final_url, business_name,
     headlines, descriptions, logo_images, videos, long_headlines); asset fields take existing
-    asset resource names. VIDEO_RESPONSIVE reaches YouTube inventory; Video campaigns cannot be
-    created through the API. docs/WRITES.md has the full contract. Without confirm,
-    validate_only returns a single-use token valid for 10 minutes. Repeat identical arguments
-    with the token to send once after the host gate. Changed references or a same-name
-    campaign appearing return conflict without sending.
+    asset resource names; ad takes only the fields of its type. VIDEO_RESPONSIVE reaches YouTube
+    inventory; Video campaigns cannot be created through the API. Every field of spec and ad is
+    required: where one does not apply pass null, or [] for a list. Dry run first; send with
+    confirm=<token>.
     """
     arguments = _arguments(locals())
     _check_confirm(confirm)
@@ -2002,16 +1957,14 @@ def create_display_campaign(
     customer_id: str, spec: dict[str, Any], confirm: str | None = None,
     profile: str | None = None, *, gate: Callable[[str | None], Any],
 ) -> dict[str, Any]:
-    """Create a PAUSED Display campaign, one ad group and one ad, using existing assets.
-    Uses the CLI's strict JSON spec: name, budget_micros, bidding, target_cpa_micros,
-    target_roas, geo_target_ids, language_ids, ad, eu_political_advertising,
-    conversions_confirmed. ad has final_url, business_name, headlines (1-5), long_headline,
-    descriptions (1-5), marketing_images and square_marketing_images (at least one each, 15
-    together), logo_images and square_logo_images (5 together), all as existing asset
-    resource names. docs/WRITES.md has the full contract. Without confirm, validate_only
-    returns a single-use token valid for 10 minutes. Repeat identical arguments with the
-    token to send once after the host gate. Changed references or a same-name campaign
-    appearing return conflict without sending.
+    """Create a PAUSED Display campaign, one ad group and one ad, using existing assets. spec takes
+    exactly these fields: name, budget_micros, bidding, target_cpa_micros, target_roas,
+    geo_target_ids, language_ids, ad, eu_political_advertising, conversions_confirmed. ad has
+    final_url, business_name, headlines (1-5), long_headline, descriptions (1-5),
+    marketing_images and square_marketing_images (at least one each, 15 together), logo_images
+    and square_logo_images (5 together), all as existing asset resource names. Every field of
+    spec and ad is required: where one does not apply pass null, or [] for a list. Dry run
+    first; send with confirm=<token>.
     """
     arguments = _arguments(locals())
     _check_confirm(confirm)
@@ -2026,15 +1979,13 @@ def create_app_campaign(
     customer_id: str, spec: dict[str, Any], confirm: str | None = None,
     profile: str | None = None, *, gate: Callable[[str | None], Any],
 ) -> dict[str, Any]:
-    """Create a PAUSED App campaign, one ad group and one ad, using existing assets.
-    Uses the CLI's strict JSON spec: name, sub_type, app_id, app_store, goal_type,
-    target_cpa_micros, target_roas, budget_micros, geo_target_ids, language_ids,
+    """Create a PAUSED App campaign, one ad group and one ad, using existing assets. spec takes
+    exactly these fields: name, sub_type, app_id, app_store, goal_type, target_cpa_micros,
+    target_roas, budget_micros, geo_target_ids, language_ids,
     selective_optimization_conversion_actions, user_list, ad, eu_political_advertising,
-    conversions_confirmed. ad has headlines, descriptions, images and youtube_videos, the
-    last two as existing asset resource names. docs/WRITES.md has the full contract.
-    Without confirm, validate_only returns a single-use token valid for 10 minutes. Repeat
-    identical arguments with the token to send once after the host gate. Changed references
-    or a same-name campaign appearing return conflict without sending.
+    conversions_confirmed. ad has headlines, descriptions, images and youtube_videos, the last
+    two as existing asset resource names. Every field of spec and ad is required: where one does
+    not apply pass null, or [] for a list. Dry run first; send with confirm=<token>.
     """
     arguments = _arguments(locals())
     _check_confirm(confirm)
@@ -2196,15 +2147,12 @@ def manage_shared_blocklist(
     *,
     gate: Callable[[str | None], Any],
 ) -> dict[str, Any]:
-    """Create, populate, trim or remove a reusable NEGATIVE_KEYWORDS or NEGATIVE_PLACEMENTS
-    shared set. CREATE takes list_type and name (1-255 UTF-8 bytes) and optionally seeds up to
-    200 items atomically in one mutate. ADD_ITEMS adds 1-200 keywords ({text, match_type} with
-    default PHRASE) or placements (placements, youtube_channel_ids, youtube_video_ids,
-    mobile_app_ids) to an ENABLED blocklist. REMOVE_ITEMS removes 1-200 criterion_ids read from
-    shared_blocklists. Previews include counts, up to 200 ENABLED campaign links and account-level
-    scope. REMOVE refuses account-level lists. Without confirm, validate_only
-    returns a preview and a single-use confirm token valid for 10 minutes; repeat identical
-    arguments with the token to apply once after the host gate.
+    """Create, populate, trim or remove a reusable NEGATIVE_KEYWORDS or NEGATIVE_PLACEMENTS shared
+    set. CREATE takes list_type and name (1-255 UTF-8 bytes) and optionally up to 200 items.
+    ADD_ITEMS adds 1-200 keywords ({text, match_type}, default PHRASE) or placements
+    (placements, youtube_channel_ids, youtube_video_ids, mobile_app_ids). REMOVE_ITEMS removes
+    1-200 criterion_ids read from shared_blocklists. REMOVE refuses account-level lists. Dry run
+    first; send with confirm=<token>.
     """
     arguments = _arguments(locals())
     import gads_client
@@ -2417,9 +2365,8 @@ def manage_campaign_blocklists(
 ) -> dict[str, Any]:
     """Attach (CREATE) or detach (REMOVE) an ENABLED NEGATIVE_KEYWORDS or NEGATIVE_PLACEMENTS
     shared blocklist on 1-200 campaigns in one atomic mutate. CREATE rejects already-linked
-    campaigns; REMOVE requires existing links. Video campaigns return not_supported. Without
-    confirm, validate_only returns before/after links and a single-use confirm token valid for
-    10 minutes; repeat identical arguments with the token to send once after the host gate.
+    campaigns; REMOVE requires existing links. Video campaigns are not supported. Dry run first;
+    send with confirm=<token>.
     """
     arguments = _arguments(locals())
     import gads_client
@@ -2687,25 +2634,24 @@ def _change_set(arguments, confirm, gate, uploads):
 
 def plan_changes(customer_id: str, operations: list[dict], profile: str | None = None, *,
                  gate: Callable[[str | None], Any], uploads=None) -> dict[str, Any]:
-    """Validate 1-200 operations as one atomic mutate and return a diff and confirm token.
-    The built request may hold at most 200 mutate operations: each status id, negative
-    keyword and asset is one, and a new campaign adds several.
+    """Validate 1-200 operations as one atomic mutate and return a diff and a confirm token for
+    apply_changes. At most 200 mutate operations in total: each status id, negative keyword and
+    asset is one, and a new campaign adds several.
     Each operation is an object with "op" and exactly these fields ([] = optional):
     - create_asset: id, type IMAGE + upload (host upload handle), or type YOUTUBE_VIDEO +
       youtube_video_id (11 characters); name.
-    - create_campaign (at most one): id, kind DISPLAY | APP | DEMAND_GEN, spec (the strict
-      spec of create_<kind>_campaign), [exempt_policies: policy topic names to exempt on the ad].
-      The campaign is created PAUSED.
+    - create_campaign (at most one): id, kind DISPLAY | APP | DEMAND_GEN, spec (as
+      create_<kind>_campaign), [exempt_policies: policy topic names to exempt on the ad].
+      Created PAUSED.
     - update_budget: campaign_id, amount_micros (daily), [owner_approved_brand_scale: true,
       required to raise a budget that a brand campaign uses].
-    - set_status: resource campaign | ad_group | keyword | ad, ids (1-200 strings), status ENABLED |
-      PAUSED. Keyword and ad ids are <ad_group_id>~<criterion_id or ad_id>.
-    - add_negative_keywords: campaign_id, keywords (1-200 of {text, match_type EXACT |
-      PHRASE | BROAD}).
+    - set_status: resource campaign | ad_group | keyword | ad, ids (1-200 strings), status
+      ENABLED | PAUSED. Keyword and ad ids are <ad_group_id>~<criterion_id or ad_id>.
+    - add_negative_keywords: campaign_id, keywords (1-200 of {text, match_type EXACT | PHRASE |
+      BROAD}).
     id is unique and matches [a-z][a-z0-9_]{0,30}. "$<id>" refers to an asset or the campaign
     created in the same plan: in the spec's ad asset lists and in campaign_id of
-    add_negative_keywords. Unknown fields are refused. Call apply_changes with the token and
-    the same profile.
+    add_negative_keywords.
     """
     return _change_set({"customer_id": customer_id, "operations": operations, "profile": profile},
                        None, gate, uploads)
@@ -2713,10 +2659,8 @@ def plan_changes(customer_id: str, operations: list[dict], profile: str | None =
 
 def apply_changes(confirm: str, profile: str | None = None, *,
                   gate: Callable[[str | None], Any], uploads=None) -> dict[str, Any]:
-    """Apply a reviewed plan_changes token once, after the profile's host gate.
-    Re-read uploads and account state; changed files invalidate the token and changed state
-    returns conflict. Successful atomic application returns created resource names and
-    discards the consumed upload handles. Tokens expire after 10 minutes.
+    """Apply a reviewed plan_changes token once, with the same profile. If the files or the account
+    changed since the plan, nothing is sent. Returns the created resource names.
     """
     _check_confirm(confirm)
     with _pending_lock:
