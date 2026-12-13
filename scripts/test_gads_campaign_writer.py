@@ -1,4 +1,5 @@
 import copy
+import json
 import re
 from unittest.mock import Mock
 
@@ -42,6 +43,10 @@ def test_search_writer_validates_atomic_paused_request(service, monkeypatch, cap
         ops = call.kwargs["request"]["mutate_operations"]
         campaign = ops[1].campaign_operation.create
         assert campaign.status.name == "PAUSED"
+        assert gads_client._msg_to_dict(campaign.network_settings._pb) == {
+            "target_google_search": True, "target_search_network": False,
+            "target_content_network": False, "target_partner_search_network": False,
+        }
         assert campaign._pb.WhichOneof("campaign_bidding_strategy") == "maximize_conversions"
         assert campaign.campaign_budget == ops[0].campaign_budget_operation.create.resource_name
         assert ops[2].campaign_criterion_operation.create.campaign == campaign.resource_name
@@ -236,28 +241,40 @@ def test_demand_gen_bidding(api, bidding, field, target, value):
         {target: str(value) if target == "target_cpa_micros" else value} if target else {})
 
 
-@pytest.mark.parametrize("selected", [False, True])
+@pytest.mark.parametrize("strategy", ["ALL_CHANNELS", "ALL_OWNED_AND_OPERATED_CHANNELS", None])
 @pytest.mark.parametrize("video", [False, True])
-def test_demand_gen_channels_ads_and_automation(api, selected, video):
+def test_demand_gen_channels_ads_and_automation(api, strategy, video, monkeypatch, tmp_path):
     spec = copy.deepcopy(DG_SPEC)
-    if selected:
+    if strategy:
+        spec["channel_controls"] = strategy
+    else:
         spec["channel_controls"] = {key: key in ("gmail", "maps") for key in gads_creation.DEMAND_GEN_CHANNELS}
     if video:
         spec["ad"] = copy.deepcopy(VIDEO_AD)
     automation_types = gads_creation.DEMAND_GEN_ASSET_AUTOMATION_TYPES[spec["ad"]["type"]]
     spec["asset_automation"] = {key: "OPTED_IN" if i % 2 else "OPTED_OUT"
                                 for i, key in enumerate(automation_types)}
-    gads_creation.create_demand_gen_campaign("123", spec)
-    ops = api[0].mutate.call_args.kwargs["request"]["mutate_operations"]
+    path = tmp_path / "campaign.json"
+    path.write_text(json.dumps(spec))
+    monkeypatch.setattr("sys.argv", ["gads_creation.py", "--customer", "123", "--demand-gen-spec",
+                                     str(path), "--validate-only", "--json"])
+    assert gads_creation.main() == 0
+    api[0].mutate.assert_called_once()
+    request = api[0].mutate.call_args.kwargs["request"]
+    assert request["validate_only"] is True
+    ops = request["mutate_operations"]
+    campaign = ops[1].campaign_operation.create
+    assert campaign.status.name == "PAUSED"
+    assert not campaign.network_settings._pb.HasField("target_content_network")
     assert not ops[1].campaign_operation.create.asset_automation_settings
     controls = ops[2].ad_group_operation.create.demand_gen_ad_group_settings.channel_controls
     assert controls.channel_config.name == "UNSPECIFIED"
-    assert controls._pb.WhichOneof("channel_configuration") == ("selected_channels" if selected else "channel_strategy")
-    if selected:
+    assert controls._pb.WhichOneof("channel_configuration") == ("channel_strategy" if strategy else "selected_channels")
+    if strategy is None:
         for key, value in spec["channel_controls"].items():
             assert getattr(controls.selected_channels, key) is value
     else:
-        assert controls.channel_strategy.name == "ALL_CHANNELS"
+        assert controls.channel_strategy.name == strategy
     aga = ops[-1].ad_group_ad_operation.create
     assert len(aga.ad_group_ad_asset_automation_settings) == 3
     assert {item.asset_automation_type.name: item.asset_automation_status.name

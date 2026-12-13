@@ -228,8 +228,10 @@ inferred or proof of measurement, consent or eligibility.
 | `TARGET_CPA` | `maximize_conversions.target_cpa_micros` | Positive integer micros below 2**63; ROAS null |
 | `TARGET_ROAS` | `maximize_conversion_value.target_roas` | Finite number greater than zero; CPA null |
 
-`channel_controls` is either `"ALL_CHANNELS"` or exactly this boolean object,
-with at least one flag true:
+Choose `channel_controls` explicitly. `"ALL_CHANNELS"` includes third-party
+Display inventory. `"ALL_OWNED_AND_OPERATED_CHANNELS"` excludes that inventory
+and includes Google surfaces such as YouTube, Discover and Gmail. To select
+individual channels, supply exactly this boolean object with at least one flag true:
 
 ```json
 {
@@ -245,8 +247,10 @@ with at least one flag true:
 
 The installed v25 `AdGroup.DemandGenAdGroupSettings.DemandGenChannelControls`
 docstring marks `channel_config` output-only. The writer sets
-`channel_strategy = ALL_CHANNELS` or `selected_channels`, passing every
-selected-channel boolean explicitly. False proto3 booleans may be omitted
+only `channel_strategy` for either strategy. For a manual selection it sets
+only `selected_channels`, passing every boolean explicitly. See Google's
+[channel controls guide](https://developers.google.com/google-ads/api/docs/demand-gen/channel-controls)
+and [v25 strategy enum](https://developers.google.com/google-ads/api/reference/rpc/v25/DemandGenChannelStrategyEnum.DemandGenChannelStrategy). False proto3 booleans may be omitted
 from the serialized preview.
 
 `asset_automation` has exactly three keys for the selected `ad.type`, each

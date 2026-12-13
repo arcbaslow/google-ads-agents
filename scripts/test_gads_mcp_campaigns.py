@@ -32,6 +32,7 @@ ENGAGEMENT_SPEC = {
 }
 CASES = [
     ("create_demand_gen_campaign", DG_SPEC), ("create_demand_gen_campaign", VIDEO_SPEC),
+    ("create_demand_gen_campaign", {**DG_SPEC, "channel_controls": "ALL_OWNED_AND_OPERATED_CHANNELS"}),
     ("create_display_campaign", DISPLAY_SPEC), ("create_app_campaign", APP_SPEC),
     ("create_app_campaign", ENGAGEMENT_SPEC),
 ]
