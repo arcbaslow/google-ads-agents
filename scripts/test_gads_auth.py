@@ -304,3 +304,62 @@ def test_add_profile_command_accepts_cloud_project_access(capsys):
     )) == 0
     assert gads_auth.active_profile_name() == "cloud"
     assert gads_auth.get_developer_token() is None
+
+
+@pytest.mark.parametrize("method", ["gcloud_adc", "oauth_client"])
+def test_cli_expired_profile_recovery(method, monkeypatch, capsys):
+    import shlex
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    import gads_authflow
+    from google_auth_oauthlib.flow import InstalledAppFlow
+
+    def run(*args):
+        monkeypatch.setattr(sys, "argv", ["gads_auth.py", *args])
+        code = gads_auth.main()
+        return code, json.loads(capsys.readouterr().out)
+
+    name = "existing account"
+    gads_auth.add_profile(name, login_customer_id="123")
+    gads_auth.set_auth_method(name, method)
+    marker = '{"started_at":"2000-01-01T00:00:00+00:00"}'
+    gads_auth.SESSION_PATH.write_text(marker)
+    backend = Mock()
+    backend.credentials.return_value = object()
+    select = Mock(return_value=backend)
+    monkeypatch.setattr(gads_authflow, "select_backend", select)
+    code, expired = run("--check")
+    assert code == 1
+    assert expired["session"] == "expired"
+    select.assert_not_called()
+    assert gads_auth.SESSION_PATH.read_text() == marker
+
+    commands = expired["hint"].splitlines()[1:]
+    if method == "gcloud_adc":
+        assert commands.pop(0).strip() == gads_auth.adc_command()
+        recovery = ["--use-profile", name]
+    else:
+        flow = Mock()
+        flow.run_local_server.return_value = SimpleNamespace(
+            client_id="cid", client_secret="sec", refresh_token="renewed"
+        )
+        monkeypatch.setattr(InstalledAppFlow, "from_client_secrets_file", Mock(return_value=flow))
+        recovery = ["--oauth-login", "--client-secrets", "client_secret.json"]
+
+    assert [shlex.split(line) for line in commands] == [
+        ["python", "scripts/gads_auth.py", *recovery],
+        ["python", "scripts/gads_auth.py", "--check"],
+    ]
+    assert run(*recovery)[0] == 0
+    assert gads_auth.session_status()["valid"]
+    renewed = gads_auth.SESSION_PATH.read_text()
+    code, checked = run("--check")
+    assert code == 0
+    assert checked["active_profile"] == name
+    assert checked["login_customer_id"] == "123"
+    assert checked["developer_token"] == "missing"
+    assert checked["adc"] == "ok"
+    backend.credentials.assert_called_once_with()
+    assert gads_auth.SESSION_PATH.read_text() == renewed
