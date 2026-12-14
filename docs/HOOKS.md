@@ -78,7 +78,7 @@ Parse audit, collect findings where severity == "critical"
         v
 Build HTML-formatted message:
    <b>gads audit (1234567890): 3 critical</b>
-   - [gads-conversions] No primary conversion
+   - [gads-conversions] No conversion actions defined
    - [gads-gtag] gtag not found on site
    - ...
         |

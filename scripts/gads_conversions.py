@@ -48,18 +48,19 @@ def list_conversion_actions(customer_id: str) -> dict:
 def health(customer_id: str) -> dict:
     data = list_conversion_actions(customer_id)
     findings = []
-    if data["summary"]["primary_for_goal"] == 0:
-        findings.append({
-            "severity": "critical",
-            "code": "no_primary_conversion",
-            "message": "No conversion action is marked primary-for-goal. Smart Bidding will have nothing to optimize.",
-        })
     if data["summary"]["total"] == 0:
         findings.append({
             "severity": "critical",
             "code": "no_conversion_actions",
             "message": "No conversion actions defined.",
         })
+    elif data["summary"]["primary_for_goal"] == 0:
+        findings.append({
+            "severity": "info",
+            "code": "no_primary_conversion",
+            "message": "No conversion action in the inventory is marked Primary.",
+        })
+    data["summary"]["campaign_bidding_eligibility"] = "unverified"
     data["findings"] = findings
     return data
 
