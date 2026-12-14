@@ -130,10 +130,33 @@ The hosted service does not expose the audit driver.
 
 ## Session expiry
 
-The local session is good for 24 hours from the last
-`--set-developer-token` (or `--check` after re-auth). After that, every
-script refuses to run and prints the gcloud command. Re-sign-in and the
-24h clock resets.
+The local session marker lasts 24 hours. When it expires, `--check` exits
+before loading Google credentials. Checking the session does not restart it.
+
+For a gcloud ADC profile, print the sign-in command:
+
+```
+python scripts/gads_auth.py --adc
+```
+
+Run the printed command and complete Google sign-in. Then select your existing
+profile (replace `acme` with its name) and verify:
+
+```
+python scripts/gads_auth.py --use-profile acme
+python scripts/gads_auth.py --check
+```
+
+Selecting a profile refreshes only the local marker. Google credentials,
+account permissions and Cloud project approval are unaffected.
+
+For an active OAuth-client profile, repeat the loopback login with your
+existing client secrets file. Successful login starts the local marker:
+
+```
+python scripts/gads_auth.py --oauth-login --client-secrets client_secret.json
+python scripts/gads_auth.py --check
+```
 
 ## Troubleshooting
 
