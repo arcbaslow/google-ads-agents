@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Breaking for plugin users: the plugin ships one skill, `gads`. The separate `gads-*` skills are now files under `skills/gads/commands/`, so direct commands such as `/gads-audit` are gone; use `/gads audit`.
+
+- Shorten the MCP tool descriptions: the confirm flow is explained in the dry-run response, not repeated in every write tool.
+
 - Report changes from a flat campaign baseline and internal ranges of missing dates as bounded, unscored diagnostics in the anomaly CLI and MCP tool. The baseline uses the preceding returned campaign rows.
 
 - Add the gated MCP `upload_video` write tool: uploads one host video handle (MP4 or QuickTime) to the Google-managed YouTube channel as UNLISTED. The dry run re-hashes the file and reads the customer but cannot validate with the API; the token binds the file SHA-256, so a changed file returns `conflict`. The confirmed call opens one upload session with a 300-second deadline, discards the handle and returns a processing-state query; any failure of the upload call reports an unknown outcome with a query that lists uploads. A video handle in `plan_changes` now returns `invalid_argument` pointing to `upload_video` instead of a metadata mismatch.
