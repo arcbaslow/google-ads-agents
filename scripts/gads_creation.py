@@ -303,8 +303,9 @@ def _demand_gen_fields(customer_id, spec):
     strategy = {"MAXIMIZE_CLICKS": "target_spend", "MAXIMIZE_CONVERSIONS": "maximize_conversions",
                 "TARGET_CPA": "maximize_conversions", "TARGET_ROAS": "maximize_conversion_value"}[spec["bidding"]]
     channels = spec["channel_controls"]
-    if channels == "ALL_CHANNELS":
-        controls = {"channel_strategy": "ALL_CHANNELS"}
+    if isinstance(channels, str):
+        _choice(channels, ("ALL_CHANNELS", "ALL_OWNED_AND_OPERATED_CHANNELS"), "channel_controls")
+        controls = {"channel_strategy": channels}
     else:
         _exact_keys(channels, DEMAND_GEN_CHANNELS, "channel_controls")
         if any(type(v) is not bool for v in channels.values()) or not any(channels.values()):
