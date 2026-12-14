@@ -36,8 +36,14 @@ def test_use_profile_switches_active():
 
 
 def test_use_missing_profile_raises():
-    with pytest.raises(gads_auth.AuthRequiredError):
-        gads_auth.use_profile("nope")
+    name = "missing account & %TEMP%; test"
+    with pytest.raises(gads_auth.AuthRequiredError) as exc:
+        gads_auth.use_profile(name)
+    assert str(exc.value) == (
+        f"Profile '{name}' not found. Check existing names with --list-profiles. "
+        "Only for a new profile, replace PROFILE_NAME with its name:\n"
+        "  python scripts/gads_auth.py --add-profile PROFILE_NAME"
+    )
 
 
 def test_remove_active_falls_back_to_remaining():
@@ -308,7 +314,6 @@ def test_add_profile_command_accepts_cloud_project_access(capsys):
 
 @pytest.mark.parametrize("method", ["gcloud_adc", "oauth_client"])
 def test_cli_expired_profile_recovery(method, monkeypatch, capsys):
-    import shlex
     import sys
     from types import SimpleNamespace
     from unittest.mock import Mock
@@ -321,7 +326,7 @@ def test_cli_expired_profile_recovery(method, monkeypatch, capsys):
         code = gads_auth.main()
         return code, json.loads(capsys.readouterr().out)
 
-    name = "existing account"
+    name = "existing account & %TEMP%; test"
     gads_auth.add_profile(name, login_customer_id="123")
     gads_auth.set_auth_method(name, method)
     marker = '{"started_at":"2000-01-01T00:00:00+00:00"}'
@@ -336,11 +341,15 @@ def test_cli_expired_profile_recovery(method, monkeypatch, capsys):
     select.assert_not_called()
     assert gads_auth.SESSION_PATH.read_text() == marker
 
-    commands = expired["hint"].splitlines()[1:]
     if method == "gcloud_adc":
-        assert commands.pop(0).strip() == gads_auth.adc_command()
+        expected = (
+            f"{gads_auth.adc_command()}\n"
+            "Replace PROFILE_NAME with your existing profile name:\n  "
+            "python scripts/gads_auth.py --use-profile PROFILE_NAME"
+        )
         recovery = ["--use-profile", name]
     else:
+        expected = "python scripts/gads_auth.py --oauth-login --client-secrets client_secret.json"
         flow = Mock()
         flow.run_local_server.return_value = SimpleNamespace(
             client_id="cid", client_secret="sec", refresh_token="renewed"
@@ -348,10 +357,10 @@ def test_cli_expired_profile_recovery(method, monkeypatch, capsys):
         monkeypatch.setattr(InstalledAppFlow, "from_client_secrets_file", Mock(return_value=flow))
         recovery = ["--oauth-login", "--client-secrets", "client_secret.json"]
 
-    assert [shlex.split(line) for line in commands] == [
-        ["python", "scripts/gads_auth.py", *recovery],
-        ["python", "scripts/gads_auth.py", "--check"],
-    ]
+    assert expired["hint"] == (
+        f"Session expired (24h cap reached). Re-authenticate:\n  {expected}\n"
+        "  python scripts/gads_auth.py --check"
+    )
     assert run(*recovery)[0] == 0
     assert gads_auth.session_status()["valid"]
     renewed = gads_auth.SESSION_PATH.read_text()

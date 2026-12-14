@@ -26,7 +26,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shlex
 import stat
 import sys
 import tempfile
@@ -145,11 +144,10 @@ def enforce_session() -> None:
         if method == "oauth_client":
             reauth = "python scripts/gads_auth.py --oauth-login --client-secrets client_secret.json"
         else:
-            name = active_profile_name()
-            profile = shlex.quote(name) if name else "PROFILE_NAME"
             reauth = (
-                f"{adc_command()}\n  "
-                f"python scripts/gads_auth.py --use-profile {profile}"
+                f"{adc_command()}\n"
+                "Replace PROFILE_NAME with your existing profile name:\n  "
+                "python scripts/gads_auth.py --use-profile PROFILE_NAME"
             )
         raise SessionExpiredError(
             "Session expired (24h cap reached). Re-authenticate:\n  " + reauth
@@ -265,8 +263,9 @@ def use_profile(name: str) -> None:
     data = _profiles()
     if name not in data.get("profiles", {}):
         raise AuthRequiredError(
-            f"Profile '{name}' not found. Add it first:\n"
-            f"  python scripts/gads_auth.py --add-profile {shlex.quote(name)}"
+            f"Profile '{name}' not found. Check existing names with --list-profiles. "
+            "Only for a new profile, replace PROFILE_NAME with its name:\n"
+            "  python scripts/gads_auth.py --add-profile PROFILE_NAME"
         )
     data["active"] = name
     save_credentials(data)
