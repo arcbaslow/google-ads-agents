@@ -1,6 +1,6 @@
 ---
 name: gads
-description: "Google Ads multi-agent toolkit. Audits, campaign-type analysis (Search, Performance Max, App, Display, Demand Gen, Shopping, YouTube), conversion-action checks and static Google tag detection, keyword research, auction insights, placement safety with built-in scam/bot/politics/religion/games/adult exclusions, and campaign planning. End-user Google SSO via gcloud, 24h session cap. Triggers on: google ads, adwords, search campaign, performance max, pmax, uac, app campaign, display campaign, shopping campaign, youtube ads, video campaign, auction insights, keyword research, conversion tracking, gtag, ga4 link."
+description: "Google Ads multi-agent toolkit. Audits, campaign-type analysis (Search, Performance Max, App, Display, Demand Gen, Shopping, YouTube), conversion-action checks and static Google tag detection, keyword research, auction insights, placement safety with built-in scam/bot/politics/religion/games/adult exclusions, and campaign planning. End-user Google SSO via gcloud, 24h session cap. Triggers on: google ads, adwords, search campaign, performance max, pmax, uac, app campaign, display campaign, shopping campaign, youtube ads, video campaign, auction insights, keyword research, conversion tracking, gtag, ga4 link, quality score, budget pacing, spend anomaly, bid strategy, search terms, negative keywords, google ads recommendations, ad strength, google ads change history, demographics, brand exclusions, demand gen, scam placements."
 user-invokable: true
 argument-hint: "[command] [customer-id] [options]"
 license: MIT
@@ -15,72 +15,45 @@ Top-level entry point. `/gads <command> <args>`.
 
 ## Commands
 
-| Command | What it does |
-|---------|-------------|
-| `/gads auth` | Print the `gcloud auth application-default login` command, set developer token / login-customer-id |
-| `/gads customers` | List accessible Google Ads customers |
-| `/gads audit <customer-id>` | Collect configured read adapters in parallel |
-| `/gads search <customer-id>` | Search campaigns |
-| `/gads pmax <customer-id>` | Performance Max |
-| `/gads uac <customer-id>` | App campaigns, ads and asset links |
-| `/gads display <customer-id>` | Display campaigns and ads |
-| `/gads demandgen <customer-id>` | Demand Gen campaigns, ads, assets and channel controls |
-| `/gads shopping <customer-id>` | Shopping |
-| `/gads youtube <customer-id>` | YouTube / Video campaigns, ads, formats and brand suitability |
-| `/gads conversions <customer-id>` | Conversion tracking |
-| `/gads gtag <customer-id> --site <url>` | Static tag detection and tracking IDs |
-| `/gads keywords <customer-id> --seeds w1 w2` | Keyword ideas |
-| `/gads competitors <customer-id>` | Campaign search impression share |
-| `/gads placements <customer-id>` | Display + YouTube placement audit with safety exclusions |
-| `/gads recommendations <customer-id>` | Google's account recommendations, triaged |
-| `/gads anomalies <customer-id>` | Day-level metric anomaly detector |
-| `/gads bidstrategy <customer-id>` | Per-campaign bid strategy fit |
-| `/gads pacing <customer-id>` | Budget pacing, MTD vs target |
-| `/gads assets <customer-id> rsa\|pmax-assets` | RSA strength and PMax asset inventory |
-| `/gads brands <customer-id> suggest` | Brand lookup and reviewed PMax list exclusions |
-| `/gads geos <customer-id> --query NAME [...]` | Resolve names to GeoTargetConstant IDs |
-| `/gads quality <customer-id>` | Per-keyword Quality Score with deficient-component grouping |
-| `/gads demographics <customer-id> age\|gender\|device\|location\|all` | Demographic and geographic outliers |
-| `/gads creative <customer-id> <site-url>` | Draft creative briefs/prompts, upload supplied images and videos, attach, edit Video and Display ads |
-| `/gads notify --setup\|--test\|--send TEXT` | Telegram bot setup and manual sends |
-| `/gads history <customer-id>` | Change-event log; list and diff saved audits |
-| `/gads apply <customer-id>` | Write paths: negative keywords, placement exclusions and Display optimized targeting |
-| `/gads create <customer-id>` | Campaign planning and reviewed PAUSED Search, Demand Gen and App campaigns |
-| `/gads audit --all-customers` | Audit directly accessible customers in parallel |
+`commands/…` means: read that file in this skill's directory and follow it. Load only the one you need.
 
-## Routing
+| Command | What it does | How |
+|---------|--------------|-----|
+| `auth` | Print the `gcloud auth application-default login` command, set developer token / login-customer-id | `python scripts/gads_auth.py --adc` |
+| `customers` | List accessible Google Ads customers | `python scripts/gads_auth.py --customers` |
+| `audit <customer-id>` | Collect configured read adapters in parallel | `commands/audit.md` |
+| `search <customer-id>` | Search campaigns | `commands/search.md` |
+| `pmax <customer-id>` | Performance Max | `commands/pmax.md` |
+| `uac <customer-id>` (or `app`) | App campaigns, ads and asset links | `commands/uac.md` |
+| `display <customer-id>` | Display campaigns and ads | `commands/display.md` |
+| `demandgen <customer-id>` (or `demand-gen`) | Demand Gen campaigns, ads, assets and channel controls | `commands/demandgen.md` |
+| `shopping <customer-id>` | Shopping | `commands/shopping.md` |
+| `youtube <customer-id>` (or `video`) | YouTube / Video campaigns, ads, formats and brand suitability | `commands/youtube.md` |
+| `conversions <customer-id>` | Conversion tracking | `commands/conversions.md` |
+| `gtag <customer-id> --site <url>` | Static tag detection and tracking IDs | `commands/gtag.md` |
+| `keywords <customer-id> --seeds w1 w2` | Keyword ideas | `commands/keywords.md` |
+| `competitors <customer-id>` | Campaign search impression share | `commands/competitors.md` |
+| `placements <customer-id>` | Display + YouTube placement audit with safety exclusions | `commands/placements.md` |
+| `recommendations <customer-id>` | Google's account recommendations, triaged | `commands/recommendations.md` |
+| `anomalies <customer-id>` | Day-level metric anomaly detector | `commands/anomalies.md` |
+| `bidstrategy <customer-id>` | Per-campaign bid strategy fit | `commands/bidstrategy.md` |
+| `pacing <customer-id>` | Budget pacing, MTD vs target | `commands/pacing.md` |
+| `assets <customer-id> rsa\|pmax-assets` | RSA strength and PMax asset inventory | `commands/assets.md` |
+| `brands <customer-id> suggest` | Brand lookup and reviewed PMax list exclusions | `commands/brands.md` |
+| `geos <customer-id> --query NAME [...]` | Resolve names to GeoTargetConstant IDs | `commands/geos.md` |
+| `quality <customer-id>` | Per-keyword Quality Score with deficient-component grouping | `commands/quality.md` |
+| `demographics <customer-id> age\|gender\|device\|location\|all` | Demographic and geographic outliers | `commands/demographics.md` |
+| `creative <customer-id> <site-url>` | Draft creative briefs/prompts, upload supplied images and videos, attach, edit Video and Display ads | `commands/creative.md` |
+| `notify --setup\|--test\|--send TEXT` | Telegram bot setup and manual sends | `commands/notify.md` |
+| `history <customer-id>` | Change-event log; list and diff saved audits | `commands/history.md` |
+| `apply <customer-id>` | Write paths: negative keywords, placement exclusions and Display optimized targeting | `python scripts/gads_apply.py` |
+| `create <customer-id>` | Campaign planning and reviewed PAUSED Search, Demand Gen and App campaigns | `commands/creation.md` |
+| `audit --all-customers` | Audit directly accessible customers in parallel | `commands/audit.md` |
 
-| Input | Route to |
-|-------|----------|
-| `audit <id>` | gads-audit |
-| `search <id>` | gads-search |
-| `pmax <id>` | gads-pmax |
-| `uac <id>` or `app <id>` | gads-uac |
-| `display <id>` | gads-display |
-| `demandgen <id>` or `demand-gen <id>` | gads-demandgen |
-| `shopping <id>` | gads-shopping |
-| `youtube <id>` or `video <id>` | gads-youtube |
-| `conversions <id>` | gads-conversions |
-| `gtag <id>` | gads-gtag |
-| `keywords <id>` | gads-keywords |
-| `competitors <id>` | gads-competitors |
-| `placements <id>` | gads-placements |
-| `recommendations <id>` | gads-recommendations |
-| `anomalies <id>` | gads-anomalies |
-| `bidstrategy <id>` | gads-bidstrategy |
-| `pacing <id>` | gads-pacing |
-| `assets <id> ...` | gads-assets |
-| `brands <id> ...` | gads-brands |
-| `geos <id> ...` | scripts/gads_geos.py |
-| `quality <id>` | gads-quality |
-| `demographics <id> ...` | gads-demographics |
-| `creative <id> ...` | gads-creative |
-| `notify ...` | scripts/gads_notify.py |
-| `history <id>` | scripts/gads_history.py |
-| `apply <id>` | scripts/gads_apply.py |
-| `create <id>` | gads-creation |
-| `auth` | Run `python scripts/gads_auth.py --adc` and friends |
-| `customers` | Run `python scripts/gads_auth.py --customers` |
+For a question without a command, pick the row that answers it: "find scam placements" is
+`placements`, "why am I losing impression share" is `search` plus `competitors`, "is my conversion
+tracking right" is `conversions` plus `gtag`, "launch a new campaign" is `create`, which collects
+context before proposing anything.
 
 ## Auth gate
 
@@ -96,16 +69,6 @@ guide the user through:
 1. `gcloud auth application-default login --scopes=https://www.googleapis.com/auth/adwords,https://www.googleapis.com/auth/cloud-platform,openid,email`
 2. `python scripts/gads_auth.py --set-developer-token <TOKEN>`
 3. Optionally `--set-login-customer-id <MCC>` for manager-account flows.
-
-## Natural-language routing
-
-- "How are my search campaigns doing?" → gads-search
-- "Audit my Google Ads account" → gads-audit
-- "Find scam placements" → gads-placements
-- "I want to launch a new campaign" → gads-creation (it will collect
-  context before proposing anything)
-- "Why am I losing impression share?" → gads-search and gads-competitors
-- "Is my conversion tracking right?" → gads-conversions + gads-gtag
 
 ## Defaults
 
