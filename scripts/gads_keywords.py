@@ -9,8 +9,12 @@ import gads_client
 import gads_errors
 import gads_utils
 
-LANGUAGE_IDS = {"en": "1000", "es": "1003", "de": "1001", "fr": "1002"}
-GEO_IDS = {"US": "2840", "GB": "2826", "CA": "2124", "AU": "2036"}
+LANGUAGE_IDS = {"en": "1000", "es": "1003", "de": "1001", "fr": "1002", "ru": "1031"}
+# Google geotargets 2026-10-06: Almaty,Kazakhstan (not Almaty,Almaty Region,Kazakhstan).
+GEO_IDS = {
+    "US": "2840", "GB": "2826", "CA": "2124", "AU": "2036",
+    "KZ": "2398", "KZ-ALMATY-CITY": "9235214",
+}
 
 
 def keyword_ideas(customer_id: str, seeds: list[str], language: str = "en", geo: str = "US") -> dict:
@@ -55,13 +59,17 @@ def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--customer", required=True)
     p.add_argument("--seeds", nargs="+", required=True)
-    p.add_argument("--language", default="en", type=lambda v: v.strip().lower(),
+    p.add_argument("--language", action="append", type=lambda v: v.strip().lower(),
                    choices=LANGUAGE_IDS)
-    p.add_argument("--geo", default="US", type=lambda v: v.strip().upper(), choices=GEO_IDS)
+    p.add_argument("--geo", action="append", type=lambda v: v.strip().upper(), choices=GEO_IDS)
     p.add_argument("--json", action="store_true")
     args = p.parse_args()
+    if len(args.language or []) > 1 or len(args.geo or []) > 1:
+        p.error("specify at most one --language and one --geo")
+    language = args.language[0] if args.language else "en"
+    geo = args.geo[0] if args.geo else "US"
     cid = gads_utils.normalize_customer_id(args.customer)
-    gads_utils.emit(keyword_ideas(cid, args.seeds, args.language, args.geo), args.json)
+    gads_utils.emit(keyword_ideas(cid, args.seeds, language, geo), args.json)
     return 0
 
 
