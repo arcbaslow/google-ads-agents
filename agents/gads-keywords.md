@@ -11,13 +11,15 @@ You generate keyword ideas grounded in real Google Ads search data.
 Pull data:
 
 ```
-python scripts/gads_keywords.py --customer <id> --seeds <s1> <s2> ... --language en --geo US --json
+python scripts/gads_keywords.py --customer <id> --seeds <s1> <s2> ... --language <lang> --geo <geo> --json
 ```
 
-The adapter supports languages `en`, `es`, `de`, `fr` and countries `US`,
-`GB`, `CA`, `AU`. Codes are case-insensitive. Unknown codes, numeric IDs and
-regional language codes are rejected before API access. Do not substitute
-another market when the requested locale is unsupported.
+Use one language (`en`, `es`, `de`, `fr`, `ru`) and one geo (countries
+`US`, `GB`, `CA`, `AU`, `KZ` or city `KZ-ALMATY-CITY` for `Almaty,Kazakhstan`).
+Confirm the city rather than assuming a bare Almaty means that record.
+Never substitute the region or country. Codes are case-insensitive.
+Omitted options default to `en` and `US` independently, even for Cyrillic seeds.
+Ask for clarification if a selector is unsupported or ambiguous.
 
 For each request:
 
