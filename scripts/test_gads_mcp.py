@@ -775,7 +775,18 @@ def test_resource_metadata_refusals(ads, args, category):
     assert call(build(), "resource_metadata", **args)["error"] == category
 
 
-def test_account_audit_returns_a_bounded_summary(ads):
+def test_account_audit_returns_a_bounded_summary(monkeypatch):
+    def audit_response(service, method, kwargs):
+        if "FROM keyword_view" in kwargs.get("query", ""):
+            return stream([{
+                "ad_group": {"name": "Example group"},
+                "ad_group_criterion": {"keyword": {"text": "example"},
+                                       "quality_info": {"quality_score": 4}},
+                "metrics": {"impressions": 500},
+            }])
+        return respond(service, method, kwargs)
+
+    install(monkeypatch.setattr, audit_response)
     out = call(build(), "account_audit", customer_id=CUSTOMER, limit=1)
     assert set(out["agents"]) == {name for name, _ in gads_audit.DEFAULT_AGENTS}
     assert all(set(agent) <= {"status", "summary", "findings"} for agent in out["agents"].values())
@@ -784,6 +795,10 @@ def test_account_audit_returns_a_bounded_summary(ads):
     assert out["findings"][0]["severity"] == "critical"
     assert out["rows_returned"] == 1 and out["complete"] is False
     full = call(build(), "account_audit", customer_id=CUSTOMER, limit=200)
+    assert out["findings"] == full["findings"][:1]
+    assert out["total_findings"] == len(full["findings"])
+    assert any(f["agent"] == "gads-quality" for f in full["findings"][1:])
+    assert full["agents"]["gads-pacing"]["findings"] == 0
     ranks = [gads_mcp._SEVERITY.get(f.get("severity"), 9) for f in full["findings"]]
     assert ranks == sorted(ranks) and full["complete"] is True
 
