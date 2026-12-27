@@ -6,7 +6,7 @@ Window: 2026-08-01 to 2026-08-28
 
 - **gads-conversions**: Synthetic demo: review duplicate purchase conversion actions.
 - **gads-search**: Synthetic demo: 12 search terms selected for review.
-- **gads-pacing**: Synthetic demo: projected spend is 108% of the monthly budget.
+- **gads-pacing**: Synthetic demo: pacing unscored because budget history is unverified.
 - **gads-placements**: Synthetic demo: 3 placements matched the configured review rules.
 
 ## Findings
@@ -18,7 +18,6 @@ Window: 2026-08-01 to 2026-08-28
 ### medium
 
 - [gads-search] Review the 12 irrelevant search terms before applying campaign negatives.
-- [gads-pacing] Check the remaining monthly budget before adjusting daily limits.
 
 ### low
 

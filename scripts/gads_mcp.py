@@ -328,7 +328,7 @@ def account_audit(
     search terms, Performance Max, app, display, Demand Gen, shopping, YouTube, auction insights,
     placements, recommendations, bid strategy, pacing, quality score, demographics) over the
     last `days` (1-90) and return each agent's status and summary plus the top `limit`
-    findings by severity (default 50, maximum 200). Raw agent data is not returned.
+    findings by severity (default 50, maximum 200). Pacing uses closed days this month. Raw agent data is not returned.
     """
     import gads_audit
     import gads_client
@@ -395,7 +395,7 @@ def anomalies_and_pacing(
     profile: str | None = None,
 ) -> dict[str, Any]:
     """Detect day-level anomalies in campaign cost, clicks, impressions and conversions, and check
-    month-to-date budget pacing (projected over- or under-spend) for enabled campaigns. `check`
+    closed-day MTD spend for enabled campaigns. Historical pacing is unscored. `check`
     picks "anomalies", "pacing" or "both". Anomalies cover the last `days` (2-90): after
     `baseline_days` of warm-up (default min(14, days - 1), maximum 60) each day is scored
     against the preceding rows and flagged at |z| >= `z_threshold` (0.5-10). Each list returns
@@ -433,12 +433,9 @@ def anomalies_and_pacing(
         returned += len(out["anomalies"]["items"])
     if check in ("both", "pacing"):
         result = gads_pacing.analyze(cid)
-        campaigns = sorted(result["campaigns"], key=lambda c: -abs(c["delta_pct"]))
+        campaigns = result["campaigns"]
         out["pacing"] = {
-            "as_of": result["as_of"],
-            "days_elapsed": result["days_elapsed"],
-            "days_in_month": result["days_in_month"],
-            "summary": result["summary"],
+            **result,
             "total": len(campaigns),
             "campaigns": campaigns[:limit],
             "findings": result["findings"][:limit],

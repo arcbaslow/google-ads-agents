@@ -522,10 +522,11 @@ creative generation (rejected below) and activation from any new writer.
   session timestamp when selecting a profile. Does switching an existing
   profile intentionally begin a new 24-hour window? Resolve with the owner;
   do not change `enforce_session` or the session hook in this pass.
-- Pacing includes the current incomplete day and repeats shared budgets across
-  campaigns; several findings format money as dollars regardless of account
-  currency. Thresholds and budget attribution need a product decision before
-  changing recommendations (`scripts/gads_pacing.py:43`, `scripts/gads_demographics.py:139`).
+- Pacing now reports closed-day spend. Scoring remains deferred until
+  historical amounts, membership and all relevant costs are covered.
+  [Change events](https://developers.google.com/google-ads/api/docs/change-event)
+  have a 30-day window and 10,000-row limit. Missing events cannot prove
+  stability. Other adapters still need currency review (`scripts/gads_demographics.py`).
 - Website regex checks cannot verify GA4 linking, tag firing, enhanced
   conversions or consent. Reject any "tracking is healthy" guarantee based
   solely on `gads_gtag.py` output.

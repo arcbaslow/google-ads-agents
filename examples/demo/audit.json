@@ -24,13 +24,8 @@
       ]
     },
     "gads-pacing": {
-      "summary": "Synthetic demo: projected spend is 108% of the monthly budget.",
-      "findings": [
-        {
-          "severity": "medium",
-          "message": "Check the remaining monthly budget before adjusting daily limits."
-        }
-      ]
+      "summary": "Synthetic demo: pacing unscored because budget history is unverified.",
+      "findings": []
     },
     "gads-placements": {
       "summary": "Synthetic demo: 3 placements matched the configured review rules.",

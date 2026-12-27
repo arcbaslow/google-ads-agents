@@ -37,7 +37,7 @@ Top-level entry point. `/gads <command> <args>`.
 | `recommendations <customer-id>` | Google's account recommendations, triaged | `commands/recommendations.md` |
 | `anomalies <customer-id>` | Day-level metric anomaly detector | `commands/anomalies.md` |
 | `bidstrategy <customer-id>` | Per-campaign bid strategy fit | `commands/bidstrategy.md` |
-| `pacing <customer-id>` | Budget pacing, MTD vs target | `commands/pacing.md` |
+| `pacing <customer-id>` | Closed-day MTD spend and pacing limitations | `commands/pacing.md` |
 | `assets <customer-id> rsa\|pmax-assets` | RSA strength and PMax asset inventory | `commands/assets.md` |
 | `brands <customer-id> suggest` | Brand lookup and reviewed PMax list exclusions | `commands/brands.md` |
 | `geos <customer-id> --query NAME [...]` | Resolve names to GeoTargetConstant IDs | `commands/geos.md` |
