@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Report pacing as unscored with account-local closed-day costs and brand tags. CLI and MCP consumers should allow null comparisons and projections. The audit adds a customer metadata read.
+
 - Breaking for plugin users: the plugin ships one skill, `gads`. The separate `gads-*` skills are now files under `skills/gads/commands/`, so direct commands such as `/gads-audit` are gone; use `/gads audit`.
 
 - Shorten the MCP tool descriptions: the confirm flow is explained in the dry-run response, not repeated in every write tool.

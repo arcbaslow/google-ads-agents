@@ -183,10 +183,12 @@ CHANGES = [
 ]
 PACING = [
     {"campaign": {"id": 111, "name": "Example Search", "status": "ENABLED"},
-     "campaign_budget": {"amount_micros": 10_000_000, "period": "DAILY"},
+     "campaign_budget": {"id": 777, "amount_micros": 10_000_000, "period": "DAILY",
+                         "explicitly_shared": True, "reference_count": 2},
      "metrics": {"cost_micros": 90_000_000}, "segments": {"date": "2026-10-01"}},
     {"campaign": {"id": 222, "name": "Example Display", "status": "ENABLED"},
-     "campaign_budget": {"amount_micros": 10_000_000, "period": "DAILY"},
+     "campaign_budget": {"id": 777, "amount_micros": 10_000_000, "period": "DAILY",
+                         "explicitly_shared": True, "reference_count": 2},
      "metrics": {"cost_micros": 1_000_000}, "segments": {"date": "2026-10-01"}},
 ]
 AD_GROUPS = [{"ad_group": {"id": n, "name": f"Example group {n}"}} for n in range(1, 8)]
@@ -233,6 +235,8 @@ def respond(service, method, kwargs):
     query = kwargs["query"]
     if "FROM customer_client" in query:
         return stream(ACCOUNTS)
+    if "SELECT customer.time_zone, customer.currency_code FROM customer" in query:
+        return stream([{"customer": {"time_zone": "UTC", "currency_code": "KZT"}}])
     if "FROM change_event" in query:
         return stream(CHANGES)
     if "ORDER BY campaign.id, segments.date" in query:
@@ -823,14 +827,30 @@ def test_account_audit_stops_once_on_auth_failure(ads):
     assert ads.requests == []
 
 
-def test_anomalies_and_pacing(ads):
+@pytest.fixture
+def pacing_clock(monkeypatch):
+    from datetime import datetime
+    from unittest.mock import Mock
+
+    clock = Mock()
+    clock.now.return_value = datetime(2026, 10, 21)
+    monkeypatch.setattr("gads_pacing.datetime", clock)
+
+
+def test_anomalies_and_pacing(ads, pacing_clock):
     out = call(build(), "anomalies_and_pacing", customer_id=CUSTOMER)
     assert out["anomalies"]["total"] == 1
     assert out["anomalies"]["items"][0]["metric"] == "cost_micros"
     campaigns = out["pacing"]["campaigns"]
     assert {c["campaign_id"] for c in campaigns} == {"111", "222"}
-    deltas = [abs(c["delta_pct"]) for c in campaigns]
-    assert deltas == sorted(deltas, reverse=True)
+    assert [c["mtd_spend"] for c in campaigns] == [90, 1]
+    assert all(c["delta_pct"] is None for c in campaigns)
+    assert out["pacing"]["currency_code"] == "KZT"
+    assert out["pacing"]["as_of"] == "2026-10-20"
+    assert out["pacing"]["findings"] == []
+    assert all(c["unscored_reason"] == "shared_budget" for c in campaigns)
+    audit = call(build(), "account_audit", customer_id=CUSTOMER)
+    assert "unscored" in audit["agents"]["gads-pacing"]["summary"]
     assert out["rows_returned"] == 3 and out["complete"] is True
     paced = call(build(), "anomalies_and_pacing", customer_id=CUSTOMER, check="pacing", limit=1)
     assert "anomalies" not in paced and paced["complete"] is False
@@ -860,10 +880,12 @@ def test_mcp_anomaly_diagnostics_and_score_order(ads, monkeypatch):
 
 
 @pytest.mark.parametrize("args", [{"days": 7}, {"days": 1, "baseline_days": 30, "z_threshold": 0}])
-def test_pacing_alone_ignores_anomaly_arguments(ads, args):
+def test_pacing_alone_ignores_anomaly_arguments(ads, args, pacing_clock):
     out = call(build(), "anomalies_and_pacing", customer_id=CUSTOMER, check="pacing", **args)
     assert "error" not in out and "anomalies" not in out
-    assert len(ads.requests) == 1 and "campaign_budget.period" in ads.queries()[0]
+    assert len(ads.requests) == 2
+    assert "customer.time_zone" in ads.queries()[0]
+    assert "campaign_budget.period" in ads.queries()[1]
 
 
 def test_anomalies_default_baseline_fits_a_short_window(ads):

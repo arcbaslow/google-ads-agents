@@ -1,40 +1,30 @@
-"""Budget pacing.
-
-For each enabled campaign:
-
-  - Pull MTD spend from segments.date
-  - Read campaign_budget.amount_micros
-  - Project end-of-month spend assuming current daily run-rate holds
-  - Flag campaigns that will exceed budget by more than 10% (overpace)
-    or fall short by more than 10% (underpace)
-
-Daily over/under-pacing is normal; MTD projections smooth that noise.
-
-Brand campaigns are tagged by name pattern or by brand share of search-term
-clicks (see brand_rules.json). Their underpacing gets its own finding because
-the usual fix, raising bids or budget, mostly buys clicks the brand would
-have received organically.
-"""
+"""Closed-day spend for currently enabled campaigns. Budget fields are snapshots."""
 
 from __future__ import annotations
 
 import argparse
 import calendar
 import sys
-from datetime import date
+from collections import defaultdict
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import gads_brandguard
 import gads_client
 import gads_errors
 import gads_utils
 
+ACCOUNT = "SELECT customer.time_zone, customer.currency_code FROM customer LIMIT 1"
 QUERY = """
     SELECT
       campaign.id,
       campaign.name,
       campaign.status,
+      campaign_budget.id,
       campaign_budget.amount_micros,
       campaign_budget.period,
+      campaign_budget.explicitly_shared,
+      campaign_budget.reference_count,
       metrics.cost_micros,
       segments.date
     FROM campaign
@@ -42,115 +32,89 @@ QUERY = """
       AND segments.date BETWEEN '{start}' AND '{end}'
 """
 
-OVER_THRESHOLD = 0.10
-UNDER_THRESHOLD = -0.10
+
+def _basis(budget, owners):
+    if budget.get("period") == "CUSTOM_PERIOD":
+        return "custom_period"
+    if budget.get("period") != "DAILY" or not budget.get("id"):
+        return "unknown_budget"
+    references = int(budget.get("reference_count") or 0)
+    if budget.get("explicitly_shared") or references > 1 or len(owners[budget["id"]]) > 1:
+        return "shared_budget"
+    if references != 1 or budget.get("explicitly_shared") is not False:
+        return "unknown_membership"
+    if int(budget.get("amount_micros") or 0) <= 0:
+        return "missing_daily_amount"
+    return "history_unverified"
 
 
 def analyze(customer_id: str) -> dict:
-    today = date.today()
-    start = today.replace(day=1).isoformat()
-    end = today.isoformat()
-    days_in_month = calendar.monthrange(today.year, today.month)[1]
-    days_elapsed = today.day  # includes today
-
-    rows = gads_client.search_stream(customer_id, QUERY.format(start=start, end=end))
-    brand_rules = gads_brandguard.load_rules()
-    brand_shares = gads_brandguard.brand_shares(customer_id, brand_rules)
-
-    by_campaign: dict[str, dict] = {}
-    for row in rows:
-        c = row.get("campaign", {})
-        cid_ = c.get("id")
-        if not cid_:
-            continue
-        b = row.get("campaign_budget", {})
-        m = row.get("metrics", {})
-        entry = by_campaign.setdefault(cid_, {
-            "campaign_id": cid_,
-            "campaign_name": c.get("name"),
-            **gads_brandguard.classify(c.get("name"), cid_, brand_shares, brand_rules),
-            "daily_budget": gads_utils.micros_to_currency(b.get("amount_micros")),
-            "period": b.get("period"),
-            "mtd_spend": 0.0,
-            "days_with_spend": 0,
-        })
-        cost = gads_utils.micros_to_currency(m.get("cost_micros"))
-        entry["mtd_spend"] += cost
-        if cost > 0:
-            entry["days_with_spend"] += 1
-
-    items: list[dict] = []
-    findings: list[dict] = []
-    for entry in by_campaign.values():
-        daily_budget = entry["daily_budget"]
-        if daily_budget <= 0:
-            continue
-        expected_mtd = daily_budget * days_elapsed
-        projected_eom = entry["mtd_spend"] / max(days_elapsed, 1) * days_in_month
-        target_eom = daily_budget * days_in_month
-        delta_pct = (projected_eom - target_eom) / target_eom if target_eom else 0.0
-
-        item = {
-            **entry,
-            "expected_mtd": round(expected_mtd, 2),
-            "projected_eom": round(projected_eom, 2),
-            "target_eom": round(target_eom, 2),
-            "delta_pct": round(delta_pct, 3),
-        }
-        items.append(item)
-
-        if delta_pct > OVER_THRESHOLD:
-            findings.append({
-                "severity": "high" if delta_pct > 0.25 else "medium",
-                "code": "overpacing",
-                "campaign_id": entry["campaign_id"],
-                "message": (
-                    f"{entry['campaign_name']!r} on pace to spend "
-                    f"${projected_eom:,.0f} this month vs "
-                    f"${target_eom:,.0f} target ({delta_pct*100:+.0f}%)."
-                ),
-            })
-        elif delta_pct < UNDER_THRESHOLD and entry["brand"]:
-            findings.append({
-                "severity": "low",
-                "code": "brand_underpacing",
-                "campaign_id": entry["campaign_id"],
-                "brand": True,
-                "message": (
-                    f"{entry['campaign_name']!r} (brand) on pace for "
-                    f"${projected_eom:,.0f} vs ${target_eom:,.0f} "
-                    f"({delta_pct*100:+.0f}%). Brand spend is capped by brand "
-                    f"search demand, not budget; raising bids or budget mostly "
-                    f"replaces organic brand clicks. Not a scale candidate "
-                    f"unless the owner asks for it."
-                ),
-            })
-        elif delta_pct < UNDER_THRESHOLD:
-            findings.append({
-                "severity": "medium" if delta_pct < -0.25 else "low",
-                "code": "underpacing",
-                "campaign_id": entry["campaign_id"],
-                "message": (
-                    f"{entry['campaign_name']!r} on pace to underdeliver — "
-                    f"${projected_eom:,.0f} vs ${target_eom:,.0f} "
-                    f"({delta_pct*100:+.0f}%)."
-                ),
-            })
-
-    items.sort(key=lambda x: -x["delta_pct"])
-    brand_count = sum(1 for i in items if i["brand"])
-    return {
-        "customer_id": customer_id,
-        "as_of": end,
-        "days_elapsed": days_elapsed,
-        "days_in_month": days_in_month,
-        "campaigns": items,
-        "findings": findings,
-        "summary": (
-            f"{len(items)} campaigns ({brand_count} brand), "
-            f"{len(findings)} pacing issue(s)"
-        ),
+    metadata = gads_client.search_stream(customer_id, ACCOUNT)
+    account = metadata[0].get("customer", {}) if metadata else {}
+    zone = account.get("time_zone")
+    currency = account.get("currency_code") or None
+    result = {
+        "customer_id": customer_id, "time_zone": zone, "currency_code": currency,
+        "as_of": None, "days_elapsed": None, "days_in_month": None,
+        "pacing_status": "unscored", "campaigns": [], "findings": [],
     }
+    try:
+        today = datetime.now(ZoneInfo(zone or "")).date()
+    except (ZoneInfoNotFoundError, ValueError, TypeError):
+        return {**result, "summary": "Pacing unavailable: unknown account time zone."}
+
+    elapsed = today.day - 1
+    result.update(days_elapsed=elapsed, days_in_month=calendar.monthrange(today.year, today.month)[1])
+    if not elapsed:
+        return {**result, "summary": "Pacing unavailable: no closed days this month."}
+
+    start = today.replace(day=1).isoformat()
+    end = (today - timedelta(days=1)).isoformat()
+    result.update(as_of=end, date_range={"start": start, "end": end})
+    rows = gads_client.search_stream(customer_id, QUERY.format(start=start, end=end))
+    rules = gads_brandguard.load_rules()
+    shares = gads_brandguard.brand_shares(customer_id, rules)
+
+    grouped = defaultdict(list)
+    owners = defaultdict(set)
+    for row in rows:
+        cid = row["campaign"]["id"]
+        grouped[cid].append(row)
+        owners[row.get("campaign_budget", {}).get("id")].add(cid)
+
+    for cid, observations in grouped.items():
+        name = observations[0]["campaign"].get("name")
+        budget = observations[0].get("campaign_budget", {})
+        if any(row.get("campaign_budget", {}) != budget for row in observations):
+            budget = {}
+            reason = "inconsistent_budget"
+        else:
+            reason = _basis(budget, owners)
+        costs = [int(row.get("metrics", {}).get("cost_micros", 0)) for row in observations]
+        # Current ownership and amount cannot establish historical membership or rate.
+        daily = None
+        if reason == "history_unverified" and currency:
+            daily = gads_utils.micros_to_currency(budget["amount_micros"])
+        result["campaigns"].append({
+            "campaign_id": cid, "campaign_name": name,
+            **gads_brandguard.classify(name, cid, shares, rules),
+            "budget_id": budget.get("id"), "period": budget.get("period"),
+            "mtd_spend": gads_utils.micros_to_currency(sum(costs)),
+            "days_with_spend": sum(cost > 0 for cost in costs),
+            "unscored_reason": reason, "daily_budget": daily,
+            "mtd_if_current_rate_unchanged": daily * elapsed if daily else None,
+            "expected_mtd": None, "projected_eom": None, "target_eom": None, "delta_pct": None,
+        })
+
+    items = result["campaigns"]
+    items.sort(key=lambda item: -item["mtd_spend"])
+    brand_count = sum(1 for item in items if item["brand"])
+    result["summary"] = (
+        f"{len(items)} enabled campaigns observed ({brand_count} brand), "
+        f"MTD through {end} ({zone}, {currency or 'currency unknown'}). "
+        "Pacing unscored: budget and membership history unverified."
+    )
+    return result
 
 
 @gads_errors.cli

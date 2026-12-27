@@ -83,7 +83,7 @@ campaign from the same plan, in the spec's ad asset lists and in
 campaign on its budget, is a brand campaign by name or by search-term share. No other writer edits an existing budget or
 target. Elsewhere the brand guard lives in the reads that lead to such a
 change: `gads_pacing.py` tags brand campaigns and
-reports their underpacing as `brand_underpacing`; `gads_recommendations.py`
+withholds historical pacing classifications; `gads_recommendations.py`
 lists spend-expanding recommendations on brand campaigns under `brand_hold`.
 
 Classification uses `scripts/brand_rules.json` and either signal is enough:
